@@ -6,7 +6,7 @@ import { layout } from '../detail/layout.js';
 import { createScene as feed, feedLayout } from '../scenes/feed.js';
 import { createScene as detail } from '../scenes/detail.js';
 import { inside } from '../tap.js';
-import { tips, inks, gemSizes, silhouetteOpenPath } from '../studio.js';
+import { tips, nailScales, inks, gemSizes, silhouetteOpenPath } from '../studio.js';
 import { tools, ornaments, artStyles } from '../salon.js';
 
 const DETAIL_BOX = { left: 12, top: 108, right: 708, bottom: 1524 };
@@ -104,11 +104,11 @@ test('版式四区硬断言：右瓶左钻贴边 ≤8px、手中心偏移 ≤2%�
     });
     assert.ok(b.hx + b.scale * minSx >= b.handLeft - 1e-6, '手模左侧不得遮挡左侧钻饰栏');
     assert.ok(b.hx + b.scale * maxSx <= b.handRight + 1e-6, '手模右侧不得遮挡右侧甲油瓶栏');
-    assert.ok(b.y + b.scale * maxSy <= Math.min(...b.tools.map(t => t.y)) + 1e-6, '手模腕部不得遮挡底部工具栏');
+    assert.ok(b.y + b.scaleY * maxSy <= Math.min(...b.tools.map(t => t.y)) + 1e-6, '手模腕部不得遮挡底部工具栏');
 
     tips.forEach(([x, y, a], i) => {
       assert.equal(a, 0, '每片甲旋转角必须为 0（正面平铺）');
-      const p = { x: b.hx + b.scale * x, y: b.y + b.scale * y };
+      const p = { x: b.hx + b.scale * x, y: b.y + b.scaleY * y };
       assert.ok(inside(p, b.nails[i]));
       assert.ok(p.x > b.handLeft && p.x < b.handRight, '甲面不得被左右侧栏遮挡');
     });
@@ -116,13 +116,17 @@ test('版式四区硬断言：右瓶左钻贴边 ≤8px、手中心偏移 ≤2%�
 
   // 2. 全尺寸压力矩阵校验所有热区 ≥ 88×88、互不重叠、不出 safeArea
   for (const width of [440, 520, 584, 670, 696, 720]) {
-    for (const height of [880, 1050, 1250, 1416]) {
+    for (const height of [880, 916, 1050, 1250, 1306, 1416]) {
       const safe = { left: 0, top: 100, right: width, bottom: height + 100 };
       const b = layout(safe);
+      // -80 至 496 覆盖最长甲与腕底，剪短后仍有至少 520 个手模单位可见。
+      assert.ok(b.y - 80 * b.scaleY >= b.handTop && b.y + 496 * b.scaleY <= b.workBottom);
+      assert.ok(b.hx - 111 * b.scale >= b.handLeft && b.hx + 111 * b.scale <= b.handRight);
+      assert.ok(520 * b.scaleY >= 0.60 * (b.workBottom - b.handTop) - 1e-6);
       assert.equal(b.nails.length, 5);
       assert.equal(b.colors.length, inks.length);
       assert.equal(b.tools.length, 6);
-      tips.forEach(([x, y], i) => assert.ok(inside({ x: b.hx + b.scale * x, y: b.y + b.scale * y }, b.nails[i])));
+      tips.forEach(([x, y], i) => assert.ok(inside({ x: b.hx + b.scale * x, y: b.y + b.scaleY * y }, b.nails[i])));
       const boxes = [
         b.ticket, b.action, ...b.colors, ...b.accessories, ...b.gemSizes,
         ...(b.gemColorBtn ? [b.gemColorBtn] : []), ...b.subbar, ...b.tools, ...b.nails,
@@ -134,6 +138,23 @@ test('版式四区硬断言：右瓶左钻贴边 ≤8px、手中心偏移 ≤2%�
         boxes.slice(i + 1).forEach(r => assert.ok(!overlaps(a, r), JSON.stringify({ width, height, a, r })));
       });
     }
+  }
+});
+
+test('首单五甲尖端、甲心和甲根均能独立修剪，靠近相邻热区也不串指', () => {
+  for (const dy of [-32, 0, 23]) {
+    const host = app(), b = layout(host.box), scene = detail();
+    scene.mount(host);
+    const g = host.store.game;
+    touch(scene, point(b.action));
+    touch(scene, point(b.tools[0]));
+    for (const [i, [x, y]] of tips.entries()) {
+      touch(scene, { x: b.hx + b.scale * x, y: b.y + b.scaleY * (y + dy * nailScales[i]) });
+      assert.equal(g.nails[i].trimDone, 1, '甲片 ' + i + ' 纵向位置 ' + dy);
+      assert.equal(g.errors, 0);
+    }
+    assert.equal(g.stage, 'file');
+    scene.unmount();
   }
 });
 

@@ -8,7 +8,7 @@ import { feedLayout } from '../scenes/feed.js';
 import { levels, makeOrder, makeRawProfile, ornaments, artStyles } from '../salon.js';
 import { inks, gemColors, gemSizes, tips, bottleCorePoint, bottleCheckPoint } from '../studio.js';
 import { measureFrame, measureGemRadii, measurePlacedGemColors, measureIrregularVsSmooth } from '../qa/visual.js';
-import { HAND_PROPORTION_TARGETS, THUMB_PROPORTION_TARGETS, HAND_PROPORTION_HISTORY, measureHandPixels } from '../qa/hand-metrics.js';
+import { measureHandPixels } from '../qa/hand-metrics.js';
 import { chrome } from '../qa/chrome.js';
 
 const FALLBACK_FEED = { left: 56, top: 196, right: 576, bottom: 1170 };
@@ -56,6 +56,11 @@ async function serve(t) {
 
 function observeDrawing() {
   window.labels = new Set();
+  window.runtimeErrors = [];
+  const error = console.error;
+  console.error = (...args) => { runtimeErrors.push(args.join(' ')); error(...args); };
+  addEventListener('error', e => runtimeErrors.push(e.message));
+  addEventListener('unhandledrejection', e => runtimeErrors.push(String(e.reason)));
   const draw = CanvasRenderingContext2D.prototype.fillText;
   CanvasRenderingContext2D.prototype.fillText = function (text, ...args) {
     labels.add(text);
@@ -140,104 +145,85 @@ test('双 DPR（1x/2x）视觉与版式断言、#FDEFF2 底色 ΔE、三档钻�
     });
   }
 
-  // 竖屏 390×844 DPR=2 纤细美女手型五项比例收紧硬断言（在 1f93360 基础上继续加细，详见 docs/HAND-PROPORTIONS.md）
-  await t.test('竖屏 390×844 DPR=2 手型比例、五指轴线和双侧轮廓', async () => {
+  await t.test('390×844 DPR2 逐指测量三阶段、四道指缝及五甲轮廓', async () => {
     await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
-    const url = origin + '/';
+    const url = origin + '/?scene=detail';
     await send('Page.navigate', { url });
-    await waitFor(() => evaluate('location.href === ' + JSON.stringify(url) + ' && window.labels && labels.has("急速美甲室")'));
+    await waitFor(() => evaluate('location.href === ' + JSON.stringify(url) + ' && window.ticketReady'));
     const viewScale = await evaluate('Math.min(document.querySelector("canvas").width / 720, document.querySelector("canvas").height / 1560)');
-    const report = await evaluate(`(${measureHandPixels})(${(viewScale * 1.05).toFixed(4)}, 'almond')`);
-    for (const [key, spec] of Object.entries(HAND_PROPORTION_TARGETS)) {
-      const actual = report.metrics[key];
-      const diffPct = ((actual - spec.target) / spec.target) * 100;
-      t.diagnostic(`${spec.label}(${key}): 实测=${actual} 目标=${spec.target} [${spec.min}, ${spec.max}] 偏差=${diffPct >= 0 ? '+' : ''}${diffPct.toFixed(1)}%（理由：${spec.reason}）`);
-      assert.ok(
-        actual >= spec.min && actual <= spec.max,
-        `${spec.label}(${key})=${actual} 超出收紧区间 [${spec.min}, ${spec.max}]；理由：${spec.reason}`,
-      );
-    }
-    const r2 = HAND_PROPORTION_HISTORY.round2;
-    assert.ok(report.metrics.handAspectWH < r2.handAspectWH, '手整体宽高比应严格窄于 1f93360');
-    assert.ok(report.metrics.fingerAspect > r2.fingerAspect, '单指长宽比应严格长细于 1f93360');
-    assert.ok(report.metrics.fingerGapRatio > r2.fingerGapRatio, '指缝间隙应严格大于 1f93360');
-    assert.ok(report.metrics.wristToPalm < r2.wristToPalm, '腕宽/掌宽应严格细于 1f93360');
+    const box = layout(FALLBACK_DETAIL);
+    const available = box.workBottom - box.handTop;
+    const measure = (shape, prep, index = 0, order = 0) =>
+      evaluate(`(${measureHandPixels})(${viewScale * box.scale}, '${shape}', ${prep}, ${index}, ${order})`);
 
-    // 验证左手手背朝外（拇指在右侧，与参考照同侧不镜像）且五片甲零旋转正面平铺
-    for (let i = 0; i < 5; i++) {
-      assert.equal(tips[i][2], 0, `第 ${i} 片甲旋转角应为 0（正面平铺无倾角）`);
-      if (i > 0) assert.ok(tips[i][0] > tips[i - 1][0], '五指应从左至右依次排布：小指→无名指→中指→食指→拇指');
+    for (const [i, [x, , angle]] of tips.entries()) {
+      assert.equal(angle, 0, '正视甲片无旋转');
+      if (i) assert.ok(x > tips[i - 1][0], '手背朝外，指序从小指到右侧拇指');
     }
-    assert.ok(tips[4][0] > 0 && tips[4][1] > tips[3][1], '拇指须位于照片同侧（右侧下方）、不镜像');
-
-    const detail = (shape, raw = false) =>
-      evaluate(`(${measureHandPixels})(${viewScale * 1.1}, '${shape}', ${raw})`);
-    const initial = await detail('oval', true);
+    assert.ok(tips[4][1] > tips[3][1] && tips[4][0] > 0, '拇指在右下方');
+    const initial = await measure('oval', 0);
+    const cut = await measure('oval', 1);
+    const built = await measure('oval', 3);
     const samples = [
-      ['首单本甲', initial, true],
-      ['长杏仁甲 1.05×', report, false],
-      ['短椭圆', await detail('oval'), false],
-      ['长杏仁', await detail('almond'), false],
-      ['长棺材', await detail('coffin'), false],
+      ['首单本甲', initial, 0], ['剪后', cut, 1], ['磨后', await measure('oval', 2), 2],
+      ['首单建构', built, 3], ['长杏仁', await measure('almond', 3), 3],
+      ['超长杏仁', await measure('coffin', 3), 3],
     ];
-    const fingerNames = ['小指', '无名指', '中指', '食指', '拇指'];
-    const detailBox = layout(FALLBACK_DETAIL);
-    for (const [label, sample, isRaw] of samples) {
-      const { shafts, nails: nailStats, bounds, pinkyToRing, thumbMetrics, thumbProfile, fingers } = sample;
-      const lengths = [...fingers.map(f => f.totalLen), thumbProfile.length];
-      t.diagnostic(`${label} 指长(小/无名/中/食/拇) ${lengths.map(v => v.toFixed(1)).join('/')} px，小指/无名指 ${pinkyToRing.toFixed(3)}`);
-      assert.ok(lengths.slice(1).every(len => lengths[0] < len), label + ' 小指应为五指最短');
-      assert.ok(pinkyToRing >= 0.72 && pinkyToRing <= 0.80, label + ' 小指/无名指 ' + pinkyToRing);
-
-      // 每根手指轴线与竖轴夹角 ≤ 2°（含近节、远节与整体轴）
-      for (const [i, shaft] of shafts.entries()) {
-        const name = label + fingerNames[i];
-        const { angle, proximal, distal, bend, drift, turns } = shaft;
-        t.diagnostic(`${name} 轴角=${angle.toFixed(2)}° 近/远节=${proximal.toFixed(2)}°/${distal.toFixed(2)}° 夹角=${bend.toFixed(2)}° 两侧转角=${turns.map(v => v.toFixed(2)).join('/')}°`);
-        assert.ok(Math.abs(angle) <= 2, `${name} 整指轴线偏离竖轴 ${angle.toFixed(2)}° > 2°`);
-        assert.ok(Math.abs(proximal) <= 2, `${name} 近节轴线偏离竖轴 ${proximal.toFixed(2)}° > 2°`);
-        assert.ok(Math.abs(distal) <= 2, `${name} 远节轴线偏离竖轴 ${distal.toFixed(2)}° > 2°`);
-        assert.ok(bend <= 4, name + ' 近远节夹角过大');
-        assert.ok(drift <= 1.5, name + ' 中线偏离拟合轴 ' + drift + ' px');
-        assert.ok(turns.every(v => v <= 12), name + ' 轮廓有折角');
-      }
-
-      // 每片甲的甲轴与竖轴夹角 ≤ 2°、甲上下边缘与水平线夹角 ≤ 1°、五甲宽高比风格一致
-      for (const [i, ns] of nailStats.entries()) {
-        const name = label + fingerNames[i] + '甲';
-        t.diagnostic(`${name} 甲轴=${ns.axisDeg.toFixed(2)}° 上缘=${ns.topEdgeDeg.toFixed(2)}° 下缘=${ns.bottomEdgeDeg.toFixed(2)}° 宽高比=${ns.aspectWH.toFixed(3)}`);
-        assert.ok(Math.abs(ns.axisDeg) <= 2, `${name} 甲轴偏离竖轴 ${ns.axisDeg.toFixed(2)}° > 2°`);
-        assert.ok(Math.abs(ns.bottomEdgeDeg) <= 1, `${name} 甲下缘偏离水平 ${ns.bottomEdgeDeg.toFixed(2)}° > 1°`);
-        if (!isRaw) {
-          assert.ok(Math.abs(ns.topEdgeDeg) <= 1, `${name} 甲上缘偏离水平 ${ns.topEdgeDeg.toFixed(2)}° > 1°`);
-        }
-      }
-      if (!isRaw) {
-        const avgAspect = nailStats.reduce((s, n) => s + n.aspectWH, 0) / nailStats.length;
-        for (const [i, ns] of nailStats.entries()) {
-          const relDiff = Math.abs(ns.aspectWH - avgAspect) / avgAspect;
-          assert.ok(relDiff <= 0.06, `${label}${fingerNames[i]}甲宽高比 ${ns.aspectWH} 偏离均值 ${avgAspect.toFixed(3)} 超过 6%`);
-        }
-      }
-
-      // 实测渲染手模外接框落在详情页中央走廊内，不遮左右栏、顶部条与工具栏
-      const handLeftPx = detailBox.hx + bounds.minX * detailBox.scale;
-      const handRightPx = detailBox.hx + bounds.maxX * detailBox.scale;
-      const handTopPx = detailBox.y + bounds.minY * detailBox.scale;
-      const handBotPx = detailBox.y + bounds.maxY * detailBox.scale;
-      const subBottom = detailBox.subbar.length ? detailBox.subbar[0].y + detailBox.subbar[0].h : detailBox.workTop;
-      const toolTop = Math.min(...detailBox.tools.map(tb => tb.y));
-      assert.ok(handLeftPx >= detailBox.handLeft, `${label} 手部左缘 ${handLeftPx.toFixed(1)} 遮挡左侧栏 ${detailBox.handLeft}`);
-      assert.ok(handRightPx <= detailBox.handRight, `${label} 手部右缘 ${handRightPx.toFixed(1)} 遮挡右侧栏 ${detailBox.handRight}`);
-      assert.ok(handTopPx >= subBottom, `${label} 手部顶缘 ${handTopPx.toFixed(1)} 遮挡上方栏 ${subBottom}`);
-      assert.ok(handBotPx <= detailBox.action.y && handBotPx <= toolTop, `${label} 手部底缘 ${handBotPx.toFixed(1)} 遮挡操作条/工具栏`);
-
-      for (const [key, spec] of Object.entries(THUMB_PROPORTION_TARGETS)) {
-        const actual = thumbMetrics[key];
-        t.diagnostic(`${label} ${spec.label}=${actual.toFixed(3)} [${spec.min}, ${spec.max}]`);
-        assert.ok(actual >= spec.min && actual <= spec.max, `${label} ${spec.label}=${actual}，${spec.reason}`);
+    // 每笔订单会轮换原始长度、斜度，长短不能靠固定首单排列凑出。
+    for (const [index, level] of levels.entries()) {
+      for (let order = index ? 0 : 1; order < level.targetOrders; order++) {
+        samples.push([`第${index + 1}关第${order + 1}单`, await measure(level.shape, 0, index, order), 0]);
       }
     }
+    for (const [label, sample, prep] of samples) {
+      const { fingers, nails, gaps, bounds, handH } = sample;
+      const widths = fingers.map(f => f.shaft.width);
+      const lengths = fingers.map(f => f.totalLen);
+      const coverage = handH / viewScale / available;
+      t.diagnostic(`${label} 长宽比 ${fingers.map(f => f.aspect.toFixed(2)).join('/')} 缝宽比 ${gaps.map(g => g.ratio.toFixed(3)).join('/')} 占高 ${(coverage * 100).toFixed(1)}%`);
+      // 每根单独过线，防止中指拉高均值或延长甲掩盖短指。15% 留给小指的自然收细。
+      assert.ok(Math.max(...widths) <= Math.min(...widths) * 1.15, label + ' 指宽不均');
+      assert.ok(lengths.slice(1).every(len => len > lengths[0]), label + ' 小指必须最短');
+      assert.equal(gaps.length, 4);
+      for (const gap of gaps) {
+        assert.ok(gap.ratio > 0 && gap.ratio <= 0.35, label + ' 指缝应分开且不超过较窄指尖的 35%');
+      }
+      for (const [i, f] of fingers.entries()) {
+        const name = label + ['小指', '无名指', '中指', '食指', '拇指'][i];
+        assert.ok(f.aspect >= 6 && f.skinAspect >= 6, name + ' 含甲与纯指身均须达到 6:1');
+        const { angle, distal, proximal, bend, drift, turns } = f.shaft;
+        // 分节测量，防止弯曲的手指两端偏移互相抵消。
+        for (const v of [angle, distal, proximal]) assert.ok(Math.abs(v) <= 2, name + ' 指轴偏竖直 ' + v);
+        assert.ok(bend <= 4 && drift <= 1.5 && turns.every(v => v <= 12), name + ' 指身弯折');
+        const n = nails[i];
+        assert.ok(Math.abs(n.axisDeg) <= 2, name + ' 甲轴偏竖直 ' + n.axisDeg);
+        assert.ok(Math.abs(n.topEdgeDeg) <= 1 && Math.abs(n.bottomEdgeDeg) <= 1,
+          name + ' 上下缘水平偏角 ' + n.topEdgeDeg + '/' + n.bottomEdgeDeg);
+        // 边缘只容许 1 个物理像素的栅格误差；杏仁甲的上 10% 收至约半宽，排除平头与针尖。
+        assert.ok(n.notch <= 1, name + ' 甲尖有凹口 ' + n.notch);
+        if (prep === 0 || prep === 3) {
+          assert.ok(n.height / n.width >= 2.3, name + ' 长甲须接近实拍 2.6–2.9，留短本甲余量');
+          assert.ok(n.tipFraction >= 0.32 && n.tipFraction <= 0.68, name + ' 甲尖未自然收束');
+        }
+        if (prep === 0) assert.ok(n.height > cut.nails[i].height, name + ' 修剪应变短');
+        if (prep === 3) assert.ok(n.height > cut.nails[i].height * 1.6, name + ' 建构应明显加长');
+      }
+      const aspects = nails.map(n => n.height / n.width);
+      const mean = aspects.reduce((a, b) => a + b) / aspects.length;
+      if (prep === 0) {
+        assert.ok(Math.max(...aspects) - Math.min(...aspects) > 0.2, label + ' 原生甲应有可辨识长度差');
+      } else {
+        assert.ok(aspects.every(v => Math.abs(v / mean - 1) <= 0.06), label + ' 修整后比例应一致');
+      }
+      // 沿用细腕和掌缘平滑度要求。虎口须独立下沉到掌侧。
+      assert.ok(sample.wristToPalm >= 0.55 && sample.wristToPalm <= 0.67, label + ' 腕掌比');
+      assert.ok(sample.thumbBaseCurvatureMaxDeg <= 12, label + ' 拇指根部折角');
+      assert.ok(fingers[4].web > fingers[3].web + widths[3], label + ' 虎口与指蹼混在一起');
+      assert.ok(coverage >= 0.60, label + ' 手高小于中央可用高度的 60%');
+      assert.ok(box.hx + bounds.minX * box.scale >= box.handLeft && box.hx + bounds.maxX * box.scale <= box.handRight, label + ' 遮挡侧栏');
+      assert.ok(box.y + bounds.minY * box.scale >= box.handTop && box.y + bounds.maxY * box.scale <= box.workBottom, label + ' 遮挡款式条、操作条或工具栏');
+    }
+    assert.deepEqual(await evaluate('runtimeErrors'), []);
   });
 
   // 回到 DPR=2 (360×780) 验证三档圆钻像素比例、多色圆钻/爱心钻落钻 ΔE≤8 及不规则本甲渲染差异
@@ -269,7 +255,7 @@ test('双 DPR（1x/2x）视觉与版式断言、#FDEFF2 底色 ΔE、三档钻�
     }
   });
 
-  await t.test('本甲初始不规则（长短不一与缺口）渲染与剪磨平整态存在显著像素差异', async () => {
+  await t.test('本甲初始参差（长短不一与弧度差）渲染与剪磨平整态存在显著像素差异', async () => {
     const diff = await evaluate('(' + measureIrregularVsSmooth + ')()');
     t.diagnostic(`不规则本甲 vs 剪磨平整差异像素=${diff.diffPixels} (${(diff.diffRatio * 100).toFixed(2)}%)`);
     assert.ok(diff.diffPixels >= 800, '本甲初始不规则渲染差异像素过小，肉眼难以一眼看出需要修');

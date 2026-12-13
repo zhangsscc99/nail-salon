@@ -5,7 +5,7 @@ import {
 import { singleTap, inside } from '../tap.js';
 import {
   background, label, rect, gradient, hand, nail, jewel, drawRoundGem, drawHeartGem, drawBow,
-  inks, gemColors, gemSizes, gemSizeLabels, gemSizeRadii, nailShapes, tips, theme, star, mat, bottle, stroke,
+  inks, gemColors, gemSizes, gemSizeLabels, gemSizeRadii, nailShapes, nailScales, tips, theme, star, mat, bottle, stroke,
 } from '../studio.js';
 import { layout } from '../detail/layout.js';
 
@@ -72,6 +72,18 @@ function goalShortText(goal) {
   return inks[goal.color][0];
 }
 
+// 甲尖可能伸出交错排列的 88×88 热区。优先响应甲面，再回退到原有触控区。
+function nailAt(b, p) {
+  const i = tips.findIndex(([x, y], index) => {
+    const dx = (p.x - b.hx) / b.scale - x;
+    const dy = (p.y - b.y) / b.scaleY - y;
+    const { w, h, bottom } = nailShapes.coffin;
+    const k = nailScales[index];
+    return Math.abs(dx) <= w * k / 2 + 2 && dy >= (bottom - h) * k && dy <= bottom * k + 2;
+  });
+  return i >= 0 ? i : b.nails.findIndex(r => inside(p, r));
+}
+
 function control(b, g, p) {
   const ended = ['won', 'lost'].includes(g.stage);
   if (inside(p, b.ticket)) return 'ticket';
@@ -90,7 +102,8 @@ function control(b, g, p) {
       return b.artTargets[si];
     }
   }
-  return b.targets.find(target => inside(p, target.box));
+  const nailIndex = nailAt(b, p);
+  return b.nailTargets[nailIndex] ?? b.targets.find(target => inside(p, target.box));
 }
 
 export function createScene() {
@@ -124,13 +137,13 @@ export function createScene() {
     if (b) {
       b.artTargets = artStyles.map(value => ({ action: 'art', value }));
       b.gemColorTargets = gemColors.map((_, value) => ({ action: 'gemColor', value }));
+      b.nailTargets = b.nails.map((_, value) => ({ action: 'nail', value }));
       b.targets = [
         ...b.tools.map((box, i) => ({ box, action: tools[i] })),
         ...b.colors.map((box, value) => ({ box, action: 'color', value })),
         ...b.accessories.map((box, i) => ({ box, action: 'accessory', value: ornaments[i] })),
         ...(b.gemColorBtn ? [{ box: b.gemColorBtn, action: b.subbar.length ? 'gemColorPage' : 'gemColorNext' }] : []),
         ...b.gemSizes.map((box, i) => ({ box, action: 'gemSize', value: gemSizes[i] })),
-        ...b.nails.map((box, value) => ({ box, action: 'nail', value })),
       ];
     }
   }
@@ -204,7 +217,7 @@ export function createScene() {
 
   function handleMagnetPointer(type, p, e) {
     if (type === 'pointerdown') {
-      const nailIdx = b.nails.findIndex(r => inside(p, r));
+      const nailIdx = nailAt(b, p);
       if (nailIdx >= 0 && g.order[nailIdx].style === 'cateye' && !(g.nails[nailIdx].catEye?.valid) && inBox(p)) {
         drag = { id: e.pointerId, nail: nailIdx, start: p, cur: p };
         return true;
@@ -317,7 +330,7 @@ export function createScene() {
         const room = r.h - 42 - captionH;
         const dim = nailShapes[level.shape] || nailShapes.almond;
         const nScale = Math.min(1.08, Math.max(0.52, (room - 6) / dim.h));
-        nail(c, goal, cx, r.y + 38 + room / 2 + 12 * nScale, 0, nScale, level.shape);
+        nail(c, goal, cx, r.y + 38 + room / 2 + (dim.h / 2 - dim.bottom) * nScale, 0, nScale, level.shape);
         if (matches(g.nails[i], goal)) {
           star(c, cx + 22, r.y + 52, 10, '#e89a34', 5);
         }
@@ -329,10 +342,10 @@ export function createScene() {
       c.restore();
 
       // 中央手模（严格居中，第三轮更修长纤细手型，甲形随关升级）
-      mat(c, b.hx, b.y + 224 * b.scale, 314 * b.scale, 566 * b.scale, time);
+      mat(c, b.hx, b.y + 207 * b.scaleY, Math.min(292 * b.scale, b.handRight - b.handLeft - 8), 590 * b.scaleY, time);
       c.save();
       if (ended) c.globalAlpha = 0.24;
-      hand(c, b.hx, b.y, b.scale, g.nails, level.shape);
+      hand(c, b.hx, b.y, b.scale, g.nails, level.shape, b.scaleY);
       c.restore();
 
       // 剪磨阶段对尚未完成的指甲给予柔和提示点，清晰标出还需修剪或打磨的指尖
@@ -342,7 +355,7 @@ export function createScene() {
           if (!needMore) return;
           const [tx, ty] = tips[i];
           const px = b.hx + tx * b.scale;
-          const py = b.y + (ty - 24) * b.scale;
+          const py = b.y + (ty - 24) * b.scaleY;
           star(c, px, py, 7 * b.scale, coral, 4);
         });
       }

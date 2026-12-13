@@ -253,6 +253,9 @@ const retryTap = singleTap();
   });
 });
 window.addEventListener('resize', resize);
+const browserDetail = !window.GameGlobal && !window.tt &&
+  (window.location.hash === '#detail' || new URLSearchParams(window.location.search).get('scene') === 'detail');
+const fallbackScene = browserDetail ? 'detail' : 'feed';
 dy.watchSafeArea(function (next) {
   snapshot = next;
   relayout(applyCanvasSize());
@@ -290,9 +293,6 @@ async function loadFont() {
 }
 
 // ---------------- 启动 ----------------
-const browserDetail = !window.GameGlobal && !window.tt &&
-  (window.location.hash === '#detail' || new URLSearchParams(window.location.search).get('scene') === 'detail');
-const fallbackScene = browserDetail ? 'detail' : 'feed';
 box = layoutBox();
 
 if (typeof dy.setPreferredFramesPerSecond === 'function') dy.setPreferredFramesPerSecond(60);

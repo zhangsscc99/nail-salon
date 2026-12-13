@@ -142,33 +142,31 @@ export function layout(box) {
     handTop = workTop + subH + 6;
   }
 
-  // 8. 手模比例与五甲 88×88 命中区（适配第三轮更修长手型，完全落在中央走廊内、互不重叠、精准包裹实际甲心）
+  // 8. 只在原走廊内缩放手模。为最长甲尖（-85）、腕缘（496）及投影留边。
   const handAreaH = workBottom - handTop;
-  const scale = Math.max(0.57, Math.min((handW - 14) / 308, (handAreaH - 12) / 576, 1.10));
-  const midOff = tips[2][1] * scale;
-  const minHy = handTop + 88 - midOff;
-  const idealHy = (handTop + workBottom) / 2 - 216 * scale;
-  const maxHy = workBottom - Math.max(506 * scale, (Math.max(...tips.map(t => t[1])) * scale) + 44);
-  const y = Math.max(minHy, Math.min(idealHy, Math.max(minHy, maxHy)));
-
-  const ty = tips.map(t => y + t[1] * scale);
+  const scale = Math.min((handW - 8) / 226, (handAreaH - 12) / 600);
+  // 极窄双列布局只补足纵向高度。剪后指端至腕约 526 单位，用 520 预留栅格误差。
+  const scaleY = Math.max(scale, handAreaH * 0.60 / 520);
+  // 错层的 88×88 触控区。矮屏将中指和无名指并排，第二排从食指开始。
+  const compact = (tips[0][1] - tips[2][1]) * scaleY <= 90;
+  const y = Math.max(handTop + 88 - tips[compact ? 3 : 2][1] * scaleY,
+    (handTop + workBottom) / 2 - 207 * scaleY);
+  const ty = tips.map(t => y + t[1] * scaleY);
   const tx = tips.map(t => hx + t[0] * scale);
-
-  const midBot = Math.max(
-    handTop + 88,
-    Math.min(ty[0] - 88 - 0.5, ty[3] - 0.5, ty[1] - 0.5, ty[2] + Math.max(2, Math.min(24, (ty[3] - ty[2]) * 0.45)))
-  );
-  const midBox = { x: Math.max(handLeft, Math.min(handRight - 88, tx[2] - 44)), y: midBot - 88, w: 88, h: 88 };
-  const band1Top = midBot;
-  const band1Bot = band1Top + 88;
-  const rngBox = { x: Math.max(handLeft, Math.min(hx - 88, tx[1] - 44)), y: band1Top, w: 88, h: 88 };
-  const idxBox = { x: Math.min(handRight - 88, Math.max(hx, tx[3] - 44)), y: band1Top, w: 88, h: 88 };
-  const pnkBox = { x: Math.max(handLeft, Math.min(hx - 88, tx[0] - 44)), y: Math.max(band1Bot, Math.min(workBottom - 88, ty[0] - 44)), w: 88, h: 88 };
-  const thmBox = { x: Math.min(handRight - 88, Math.max(hx, tx[4] - 44)), y: Math.max(band1Bot, Math.min(workBottom - 88, ty[4] - 44)), w: 88, h: 88 };
-  const nails = [pnkBox, rngBox, midBox, idxBox, thmBox];
+  const row = Math.max(handTop + 88, compact ? (ty[2] + ty[3]) / 2
+    : Math.min((ty[2] + ty[1]) / 2, ty[0] - 89));
+  const leftHit = i => Math.max(handLeft, Math.min(hx - 88, tx[i] - 44));
+  const rightHit = i => Math.min(handRight - 88, Math.max(hx, tx[i] - 44));
+  const nails = [
+    { x: leftHit(0), y: Math.max(compact ? ty[1] + 40 : row + 88, ty[0] - 44), w: 88, h: 88 },
+    { x: leftHit(1), y: compact ? ty[1] - 48 : row, w: 88, h: 88 },
+    { x: compact ? hx : hx - 44, y: row - 88, w: 88, h: 88 },
+    { x: rightHit(3), y: row, w: 88, h: 88 },
+    { x: rightHit(4), y: Math.max(row + 88, ty[4] - 44), w: 88, h: 88 },
+  ];
 
   return {
-    x, hx, y, cy, scale, w, h, top, bottom, workTop, workBottom, handLeft, handRight,
+    x, hx, y, cy, scale, scaleY, w, h, top, bottom, workTop, workBottom, handTop, handLeft, handRight,
     nails,
     tools: toolBoxes,
     colors,
