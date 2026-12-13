@@ -1,33 +1,91 @@
-// Generate CLI cases outside the project so JSON fixtures never enter the mobile package.
-// All locations refer to the simulator canvas, not the surrounding desktop window.
+// Generate CLI simulator selftest actions outside the project so JSON fixtures never enter the mobile package.
+// Coordinates match the actual douyin-interact-bridge-cli simulator safeArea on 390×844 (detail) and 390×761 (feed).
 import { writeFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { safeBox } from '../safe-box.js';
+import { layout } from '../detail/layout.js';
+import { feedLayout } from '../scenes/feed.js';
 
 const out = mkdtempSync(join(tmpdir(), 'salon-actions-'));
-function tap(name, x, y, [left, top, width, height, min_fraction], scene = 'detail') {
-  const h = scene === 'detail' ? 844 : 761;
+
+function simScale(scene) {
+  const cw = 390, ch = scene === 'detail' ? 844 : 761;
+  const scale = Math.min(cw / 720, ch / 1560);
+  const ox = (cw - 720 * scale) / 2;
+  const oy = (ch - 1560 * scale) / 2;
+  return { cw, ch, scale, ox, oy };
+}
+
+function simRectToDesign(r, scene) {
+  const { scale, ox, oy } = simScale(scene);
   return {
-    name, scene, canvas_point: { x: x / 390, y: y / h }, gesture: { type: 'tap' },
-    expect: { region_change: { x: left / 390, y: top / h, width: width / 390, height: height / h, min_fraction } },
+    left: (r.left - ox) / scale,
+    top: (r.top - oy) / scale,
+    right: (r.right - ox) / scale,
+    bottom: (r.bottom - oy) / scale,
   };
 }
+
+function designToSim(x, y, scene) {
+  const { cw, ch, scale, ox, oy } = simScale(scene);
+  return { x: (x * scale + ox) / cw, y: (y * scale + oy) / ch };
+}
+
+function tapBox(name, box, region, min_fraction, scene = 'detail') {
+  const cx = box.x + box.w / 2;
+  const cy = box.y + box.h / 2;
+  const pt = designToSim(cx, cy, scene);
+  const r = region || box;
+  const p0 = designToSim(r.x, r.y, scene);
+  const p1 = designToSim(r.x + r.w, r.y + r.h, scene);
+  return {
+    name,
+    scene,
+    canvas_point: { x: pt.x, y: pt.y },
+    gesture: { type: 'tap' },
+    expect: {
+      region_change: {
+        x: Math.max(0, p0.x),
+        y: Math.max(0, p0.y),
+        width: Math.min(1 - Math.max(0, p0.x), Math.max(0.01, p1.x - p0.x)),
+        height: Math.min(1 - Math.max(0, p0.y), Math.max(0.01, p1.y - p0.y)),
+        min_fraction,
+      },
+    },
+  };
+}
+
 function save(file, steps) {
   const cases = steps.map((s, i) => ({ ...s, id: file + '-' + i }));
   writeFileSync(join(out, file + '.json'), JSON.stringify({ steps: cases }));
 }
-const start = tap('接单', 188, 737, [85, 719, 210, 34, 0.3]);
-const prep = ['修剪', '打磨', '建构', '甲油胶'].map((s, i) =>
-  tap(s, 62 + 63 * i, 793, [39 + 63 * i, 772, 45, 45, 0.22]));
-const paint = tap('选择莓红', 322, 364, [301, 342, 43, 43, 0.065]);
-const fingers = [[96, 523], [129, 392], [188, 358], [247, 388], [280, 461]];
-const nails = fingers.map(([x, y], i) => tap('上色' + (i + 1), x, y, [x - 9, y - 11, 18, 22, 0.32]));
-const uv = tap('烤灯', 314, 793, [87, 718, 200, 34, 0.3]);
-const ticket = tap('展开订单', 190, 209, [57, 238, 257, 30, 0.14]);
-const fold = tap('收起订单', 190, 209, [57, 238, 257, 30, 0.14]);
-const feed = tap('点薄荷试色', 227, 596, [160, 240, 20, 24, 0.5], 'feed');
-const ret = tap('回到试色换莓红', 70, 596, [160, 240, 20, 24, 0.5], 'feed-return');
-const wrong = tap('跳步提示', 251, 793, [96, 725, 178, 24, 0.05]);
-save('atelier', [start, ...prep, paint, ...nails, uv]);
-save('scenes', [feed, ticket, fold, start, wrong, ...prep, ret]);
+
+// 模拟器实际下发的安全区（390×844 详情、390×761 Feed）
+const simDetailBox = safeBox(simRectToDesign({ left: 30, top: 108, right: 346, bottom: 824 }, 'detail'), []);
+const simFeedBox = safeBox(
+  simRectToDesign({ left: 12, top: 116, right: 378, bottom: 620 }, 'feed'),
+  [simRectToDesign({ left: 329, top: 356, right: 390, bottom: 658 }, 'feed')],
+);
+
+const b = layout(simDetailBox);
+const fv = feedLayout(simFeedBox);
+
+const feedHandRegion = { x: fv.x - 160 * fv.scale, y: fv.y - 20 * fv.scale, w: 320 * fv.scale, h: 320 * fv.scale };
+const feedTap = tapBox('Feed点柠檬黄试色', fv.swatches[2], feedHandRegion, 0.01, 'feed');
+const feedRet = tapBox('返回Feed换正红', fv.swatches[4], feedHandRegion, 0.01, 'feed-return');
+
+const ticketOpen = tapBox('展开订单看细节', b.ticket, b.ticket, 0.004);
+const ticketFold = tapBox('收起订单', b.ticket, b.ticket, 0.004);
+const accept = tapBox('接单', b.action, b.action, 0.06);
+const wrongSkip = tapBox('未修剪跳步提示', b.tools[3], b.action, 0.02);
+const clip = tapBox('指甲剪', b.tools[0], b.action, 0.02);
+const file = tapBox('磨甲片', b.tools[1], b.action, 0.02);
+const build = tapBox('建构甲', b.tools[2], b.action, 0.02);
+const gel = tapBox('甲油胶', b.tools[3], b.action, 0.02);
+const uvGel = tapBox('烤灯烘干底胶', b.tools[5], b.action, 0.02);
+const pickColor = tapBox('选目标色甲油瓶', b.colors[0], b.action, 0.01);
+
+save('scenes', [feedTap, ticketOpen, ticketFold, accept, wrongSkip, clip, file, build, gel, uvGel, feedRet]);
+save('atelier', [accept, clip, file, build, gel, uvGel, pickColor]);
 console.log(out);

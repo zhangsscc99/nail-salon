@@ -11,11 +11,41 @@ export const inks = [
   ['珊瑚粉', '#d37073', '#e4a6a8', '#a2535b', false],
   ['青绿', '#177f89', '#6fb0b6', '#125e6d', false],
 ];
-export const tips = [[-140, 265, -0.64], [-90, 64, -0.12], [0, 12, 0], [90, 57, 0.09], [140, 170, 0.15]];
+
+// 8 色施华洛世奇水晶钻色库：程序化取样自 docs/refs/rhinestone-colors-8th.jpg（8 行对角钻带，详见 docs/DESIGN.md）
+// 每项：[名称, 基准色(base), 高光色(light), 暗部色(dark), 彩边火彩(fire)]
+export const gemColors = [
+  ['极光白', '#e2e1d4', '#f7f7f2', '#7f7e77', '#cce8ff'],
+  ['樱花粉', '#dbc8be', '#f4eae5', '#7b706b', '#ffc8de'],
+  ['玫红钻', '#e28f97', '#f6d2d6', '#7f5055', '#ff9ab6'],
+  ['鎏金黄', '#d9cb90', '#f3edd4', '#7a7251', '#ffec8b'],
+  ['香槟橘', '#d6b89b', '#f1e3d6', '#786757', '#ffd2a4'],
+  ['橄榄绿', '#c3caaa', '#e8ebde', '#6d715f', '#b2f0c4'],
+  ['冰川银', '#c5d6d4', '#eaf2f1', '#6e7877', '#bdeaff'],
+  ['海洋蓝', '#9ac3d4', '#d5e7ef', '#566d77', '#7ad8ff'],
+];
+
+// 圆钻/爱心钻三档尺寸比例（大:中:小 = 1.6:1.2:1.0，像素半径与面积严格按档位区分）
+export const gemSizes = ['S', 'M', 'L'];
+export const gemSizeLabels = { S: '小', M: '中', L: '大' };
+export const gemSizeRatios = { S: 1.0, M: 1.2, L: 1.6 };
+export const gemSizeRadii = { S: 6.5, M: 7.8, L: 10.4 };
+
+// 甲形尺寸定义（关卡越高甲形越修长复杂：短椭圆 → 长杏仁 → 长棺材）
+export const nailShapes = {
+  oval:   { name: '短椭圆', w: 35, h: 56, bottom: 26 },
+  almond: { name: '长杏仁', w: 34, h: 78, bottom: 27 },
+  coffin: { name: '长棺材', w: 34, h: 82, bottom: 27 },
+};
+
+// 修长手型指尖坐标（拇指到小指）
+export const tips = [[-136, 268, -0.62], [-86, 58, -0.11], [0, 8, 0], [86, 52, 0.08], [136, 166, 0.14]];
+
+// 淡樱 Pale Sakura #FDEFF2 浅粉白视觉体系（docs/refs/pale-sakura-FDEFF2.jpg）
 export const theme = {
-  paper: '#fff7f8', card: '#ffffff', blush: '#ffe1e6',
-  ink: '#593b48', rose: '#a53659', coral: '#ef8193',
-  rim: '#f3beca', shadow: '#f7dae1',
+  paper: '#fdeff2', card: '#ffffff', blush: '#fee6ec',
+  ink: '#543543', rose: '#9a2c4f', coral: '#ef8193',
+  rim: '#f2c2ce', shadow: '#f9e3e9',
 };
 
 export function gradient(c, x, y, dx, dy, colors) {
@@ -24,11 +54,11 @@ export function gradient(c, x, y, dx, dy, colors) {
   return g;
 }
 
-export function rect(c, x, y, w, h, radius, fill, stroke, width = 2) {
+export function rect(c, x, y, w, h, radius, fill, strokeColor, width = 2) {
   c.beginPath();
   c.roundRect(x, y, w, h, radius);
   if (fill) { c.fillStyle = fill; c.fill(); }
-  if (stroke) { c.strokeStyle = stroke; c.lineWidth = width; c.stroke(); }
+  if (strokeColor) { c.strokeStyle = strokeColor; c.lineWidth = width; c.stroke(); }
 }
 
 export function dot(c, x, y, r, color) {
@@ -58,87 +88,450 @@ export function star(c, x, y, r, color, points = 4) {
   c.fill();
 }
 
+export function stroke(c, color, width) {
+  c.strokeStyle = color;
+  c.lineWidth = width;
+  c.stroke();
+}
+
+// 主背景：淡樱 Pale Sakura #FDEFF2，仅叠极轻淡樱点纹（采样 ΔE < 1.5，亮度 > 0.88）
 export function background(c, app) {
   const { width, height } = app.canvas;
   c.setTransform(1, 0, 0, 1, 0, 0);
-  c.fillStyle = gradient(c, 0, 0, width * 0.4, height, ['#fdf3f4', theme.paper, '#fffbfb', theme.paper, '#fdf3f4']);
+  c.fillStyle = theme.paper;
   c.fillRect(0, 0, width, height);
   app.applyDesignTransform(c);
   c.save();
-  c.globalAlpha = 0.32;
-  for (let i = -10; i < 25; i++) {
+  c.globalAlpha = 0.22;
+  for (let i = -8; i < 24; i++) {
     for (let j = 0; j < 9; j++) {
-      dot(c, j * 95 + (i % 2) * 47, i * 80, 3, theme.rim);
+      dot(c, j * 96 + (i % 2) * 48, i * 84, 2.5, theme.rim);
     }
   }
   c.restore();
 }
 
-export function jewel(c, kind, x, y, k) {
+// 施华洛世奇切面圆钻：多面星冠 + 彩边火彩 + 镜面高光（非纯色圆点）
+export function drawRoundGem(c, x, y, radius, colorIdx = 0) {
+  const [, base, light, dark, fire] = gemColors[colorIdx] || gemColors[0];
+  c.save();
+  c.translate(x, y);
+  // 1. 金属托底与棱彩外圈
+  c.beginPath();
+  c.arc(0, 0, radius + 1.0, 0, Math.PI * 2);
+  c.fillStyle = dark;
+  c.fill();
+  c.beginPath();
+  c.arc(0, 0, radius, 0, Math.PI * 2);
+  c.fillStyle = gradient(c, -radius, -radius, radius, radius, [fire, light, base, dark]);
+  c.fill();
+
+  // 2. 八面星形切面（交替明暗折射）
+  for (let i = 0; i < 8; i++) {
+    const a0 = (i * Math.PI) / 4;
+    const a1 = a0 + Math.PI / 4;
+    const am = a0 + Math.PI / 8;
+    c.beginPath();
+    c.moveTo(0, 0);
+    c.lineTo(Math.cos(a0) * radius * 0.96, Math.sin(a0) * radius * 0.96);
+    c.lineTo(Math.cos(am) * radius * 0.72, Math.sin(am) * radius * 0.72);
+    c.lineTo(Math.cos(a1) * radius * 0.96, Math.sin(a1) * radius * 0.96);
+    c.closePath();
+    c.fillStyle = i % 2 === 0 ? light : (i % 4 === 1 ? base : dark);
+    c.fill();
+  }
+
+  // 3. 中央八边形台面（table facet）与棱彩折射边
+  c.beginPath();
+  for (let i = 0; i < 8; i++) {
+    const a = (i * Math.PI) / 4 + Math.PI / 8;
+    const rx = Math.cos(a) * radius * 0.48;
+    const ry = Math.sin(a) * radius * 0.48;
+    if (i === 0) c.moveTo(rx, ry); else c.lineTo(rx, ry);
+  }
+  c.closePath();
+  c.fillStyle = gradient(c, -radius * 0.4, -radius * 0.4, radius * 0.4, radius * 0.4, ['#ffffff', light, base]);
+  c.fill();
+  stroke(c, fire, Math.max(0.8, radius * 0.11));
+
+  // 4. 施华洛世奇十字星芒与偏心高光点
+  dot(c, -radius * 0.26, -radius * 0.28, Math.max(1.3, radius * 0.22), '#ffffff');
+  star(c, -radius * 0.3, -radius * 0.32, radius * 0.46, '#ffffff', 4);
+  c.restore();
+}
+
+// 施华洛世奇切面爱心钻
+export function drawHeartGem(c, x, y, radius, colorIdx = 0) {
+  const [, base, light, dark, fire] = gemColors[colorIdx] || gemColors[0];
+  const s = radius / 9.0;
+  function heartPath(scale) {
+    const k = s * scale;
+    c.beginPath();
+    c.moveTo(0, 9.5 * k);
+    c.bezierCurveTo(-11.5 * k, 2.8 * k, -11.8 * k, -7.2 * k, -5.2 * k, -8.8 * k);
+    c.bezierCurveTo(-1.6 * k, -9.6 * k, 0, -6.2 * k, 0, -4.4 * k);
+    c.bezierCurveTo(0, -6.2 * k, 1.6 * k, -9.6 * k, 5.2 * k, -8.8 * k);
+    c.bezierCurveTo(11.8 * k, -7.2 * k, 11.5 * k, 2.8 * k, 0, 9.5 * k);
+    c.closePath();
+  }
+  c.save();
+  c.translate(x, y);
+  // 外托底与渐变主体
+  heartPath(1.1);
+  c.fillStyle = dark;
+  c.fill();
+  heartPath(1.0);
+  c.fillStyle = gradient(c, -9 * s, -8 * s, 9 * s, 9 * s, [fire, light, base, dark]);
+  c.fill();
+  // 左右上瓣折射切面
+  c.beginPath();
+  c.moveTo(0, -3.6 * s);
+  c.lineTo(-7.2 * s, -5.2 * s);
+  c.lineTo(-4.8 * s, 1.4 * s);
+  c.lineTo(0, 7.6 * s);
+  c.closePath();
+  c.fillStyle = light;
+  c.fill();
+  c.beginPath();
+  c.moveTo(0, -3.6 * s);
+  c.lineTo(7.2 * s, -5.2 * s);
+  c.lineTo(4.8 * s, 1.4 * s);
+  c.lineTo(0, 7.6 * s);
+  c.closePath();
+  c.fillStyle = base;
+  c.fill();
+  // 中央心形台面
+  heartPath(0.55);
+  c.fillStyle = gradient(c, -4 * s, -4 * s, 4 * s, 5 * s, ['#ffffff', light, base]);
+  c.fill();
+  stroke(c, fire, Math.max(0.8, 1.0 * s));
+  // 彩边描边 + 星芒
+  heartPath(1.0);
+  stroke(c, '#ffffff', Math.max(0.7, 0.8 * s));
+  star(c, -3.5 * s, -4.2 * s, 4.4 * s, '#ffffff', 4);
+  c.restore();
+}
+
+// 立体蝴蝶结配饰
+export function drawBow(c, x, y, k = 1) {
   c.save();
   c.translate(x, y);
   c.scale(k, k);
-  if (kind === 'bow') {
-    for (const side of [-1, 1]) {
-      c.save();
-      c.scale(side, 1);
-      c.rotate(0.12);
-      rect(c, 1, -9, 15, 17, 5, '#e96888', '#ffebbd');
-      rect(c, 3, -8, 12, 13, 4, '#ff9db2');
-      rect(c, 3, -2, 10, 4, 2, '#db527b');
-      c.restore();
-    }
-    dot(c, 0, 0, 5, '#fff1bc');
-  } else if (kind === 'pearl') {
-    dot(c, 0, 0, 13, '#d39a70');
-    dot(c, 0, 0, 11, gradient(c, -8, -10, 7, 10, ['#fff','#fff9e8','#ddacbc']));
-    dot(c, -4, -4, 4, '#fff');
-  } else {
-    star(c, 0, 0, 18, '#da9b6e', 8);
-    dot(c, 0, 0, 14, '#fffbf7');
-    star(c, 0, 0, 13, '#628fd0', 6);
-    star(c, 0, 0, 10, '#8ae8fa', 5);
-    star(c, -3, -4, 9, '#fff');
+  // 缎带飘尾
+  for (const side of [-1, 1]) {
+    c.save();
+    c.scale(side, 1);
+    c.beginPath();
+    c.moveTo(2, 2);
+    c.lineTo(10, 14);
+    c.lineTo(4, 15);
+    c.lineTo(0, 5);
+    c.closePath();
+    c.fillStyle = '#e46285';
+    c.fill();
+    c.restore();
   }
+  for (const side of [-1, 1]) {
+    c.save();
+    c.scale(side, 1);
+    c.rotate(0.12);
+    rect(c, 1, -8.5, 14.5, 16, 5, '#e96888', '#ffebbd', 1.6);
+    rect(c, 3, -7.2, 11.5, 12, 4, '#ff9db2');
+    rect(c, 3, -1.8, 9.5, 3.6, 1.8, '#db527b');
+    c.restore();
+  }
+  dot(c, 0, 0, 5.2, '#fff1bc');
+  dot(c, -1.3, -1.4, 2.0, '#ffffff');
   c.restore();
 }
 
-// 椭圆偏长甲型路径（参考 docs/refs/nail-styles-9.jpg：修长微收尖的椭圆形甲面）
-function nailPath(c, w, top, bottom) {
-  const hw = w / 2;
-  const h = bottom - top;
-  const shoulder = top + h * 0.34;
-  const baseCurve = bottom - h * 0.22;
-  c.beginPath();
-  c.moveTo(0, top);
-  c.bezierCurveTo(hw * 0.72, top, hw, shoulder - h * 0.12, hw, shoulder);
-  c.bezierCurveTo(hw, baseCurve, hw * 0.92, bottom, 0, bottom);
-  c.bezierCurveTo(-hw * 0.92, bottom, -hw, baseCurve, -hw, shoulder);
-  c.bezierCurveTo(-hw, shoulder - h * 0.12, -hw * 0.72, top, 0, top);
-  c.closePath();
+// 兼容统一配饰绘制入口：支持字符串或对象 { shape, size, gemColor, layout }
+export function jewel(c, spec, x, y, k = 1) {
+  if (!spec) return;
+  if (typeof spec === 'string') {
+    if (spec === 'bow') return drawBow(c, x, y, k);
+    if (spec === 'heart') return drawHeartGem(c, x, y, gemSizeRadii.M * k, 1);
+    if (spec === 'pearl') {
+      c.save(); c.translate(x, y); c.scale(k, k);
+      dot(c, 0, 0, 11, '#d39a70');
+      dot(c, 0, 0, 9.5, gradient(c, -7, -9, 6, 9, ['#fff', '#fff9e8', '#ddacbc']));
+      dot(c, -3.5, -3.5, 3.5, '#fff');
+      c.restore();
+      return;
+    }
+    return drawRoundGem(c, x, y, gemSizeRadii.M * k, 0);
+  }
+  const { shape = 'round', size = 'M', gemColor = 0 } = spec;
+  const r = (gemSizeRadii[size] || gemSizeRadii.M) * k;
+  if (shape === 'bow') return drawBow(c, x, y, k * 0.92);
+  if (shape === 'heart') return drawHeartGem(c, x, y, r, gemColor);
+  return drawRoundGem(c, x, y, r, gemColor);
 }
 
-export function nail(c, n, x, y, angle, scale) {
+// 甲形路径：短椭圆（oval）、长杏仁（almond，更长更收尖）、长棺材/芭蕾甲（coffin，修长平尖）
+function nailPath(c, shape, w, top, bottom) {
+  const hw = w / 2;
+  const h = bottom - top;
+  c.beginPath();
+  if (shape === 'coffin') {
+    // 长棺材甲：两侧向甲尖收窄，顶部留优雅微圆平切边
+    const tipHw = hw * 0.46;
+    const baseCurve = bottom - h * 0.2;
+    c.moveTo(-tipHw, top + 1.5);
+    c.quadraticCurveTo(0, top, tipHw, top + 1.5);
+    c.lineTo(hw, baseCurve);
+    c.bezierCurveTo(hw, bottom - h * 0.04, hw * 0.85, bottom, 0, bottom);
+    c.bezierCurveTo(-hw * 0.85, bottom, -hw, bottom - h * 0.04, -hw, baseCurve);
+    c.closePath();
+  } else if (shape === 'almond') {
+    // 长杏仁甲：参照 docs/refs/nail-french-rhinestone-long.jpg，纤长流畅收尖
+    const shoulder = top + h * 0.48;
+    const baseCurve = bottom - h * 0.18;
+    c.moveTo(0, top);
+    c.bezierCurveTo(hw * 0.42, top + h * 0.04, hw * 0.94, shoulder - h * 0.18, hw, shoulder);
+    c.bezierCurveTo(hw, baseCurve, hw * 0.88, bottom, 0, bottom);
+    c.bezierCurveTo(-hw * 0.88, bottom, -hw, baseCurve, -hw, shoulder);
+    c.bezierCurveTo(-hw * 0.94, shoulder - h * 0.18, -hw * 0.42, top + h * 0.04, 0, top);
+    c.closePath();
+  } else {
+    // 短椭圆甲
+    const shoulder = top + h * 0.34;
+    const baseCurve = bottom - h * 0.22;
+    c.moveTo(0, top);
+    c.bezierCurveTo(hw * 0.76, top, hw, shoulder - h * 0.12, hw, shoulder);
+    c.bezierCurveTo(hw, baseCurve, hw * 0.92, bottom, 0, bottom);
+    c.bezierCurveTo(-hw * 0.92, bottom, -hw, baseCurve, -hw, shoulder);
+    c.bezierCurveTo(-hw, shoulder - h * 0.12, -hw * 0.76, top, 0, top);
+    c.closePath();
+  }
+}
+
+// 根据甲面纵坐标 t ∈ [0, 1]（0=尖端，1=甲根）近似该高度甲面半宽，用于在不调用 clip() 下严密绘制款式与钻饰
+function nailHalfWidthAt(shape, w, t) {
+  const hw = w / 2;
+  if (shape === 'coffin') {
+    if (t < 0.8) return hw * (0.46 + (t / 0.8) * 0.52);
+    return hw * Math.max(0.2, 1 - ((t - 0.8) / 0.2) * 0.42);
+  }
+  if (shape === 'almond') {
+    if (t < 0.48) return hw * Math.pow(t / 0.48, 0.56);
+    if (t < 0.82) return hw;
+    return hw * Math.max(0.22, 1 - ((t - 0.82) / 0.18) * 0.48);
+  }
+  if (t < 0.34) return hw * Math.pow(t / 0.34, 0.48);
+  if (t < 0.78) return hw;
+  return hw * Math.max(0.25, 1 - ((t - 0.78) / 0.22) * 0.45);
+}
+
+// 绘制法式甲尖（不依赖 ctx.clip，严密贴合各甲形上缘曲线）
+function drawFrenchTip(c, shape, w, top, bottom) {
+  const h = bottom - top;
+  const smileT = shape === 'oval' ? 0.34 : 0.32;
+  const smileY = top + h * smileT;
+  const sideHw = nailHalfWidthAt(shape, w, smileT) - 0.8;
+  c.beginPath();
+  if (shape === 'coffin') {
+    const tipHw = (w / 2) * 0.46 - 0.5;
+    c.moveTo(-tipHw, top + 1.5);
+    c.quadraticCurveTo(0, top, tipHw, top + 1.5);
+    c.lineTo(sideHw, smileY);
+    c.quadraticCurveTo(0, smileY + h * 0.11, -sideHw, smileY);
+  } else if (shape === 'almond') {
+    c.moveTo(0, top + 0.6);
+    c.bezierCurveTo(w * 0.2, top + h * 0.04, sideHw * 0.96, smileY - h * 0.1, sideHw, smileY);
+    c.quadraticCurveTo(0, smileY + h * 0.12, -sideHw, smileY);
+    c.bezierCurveTo(-sideHw * 0.96, smileY - h * 0.1, -w * 0.2, top + h * 0.04, 0, top + 0.6);
+  } else {
+    c.moveTo(0, top + 0.6);
+    c.bezierCurveTo(w * 0.36, top + 0.6, sideHw, smileY - h * 0.08, sideHw, smileY);
+    c.quadraticCurveTo(0, smileY + h * 0.1, -sideHw, smileY);
+    c.bezierCurveTo(-sideHw, smileY - h * 0.08, -w * 0.36, top + 0.6, 0, top + 0.6);
+  }
+  c.closePath();
+  c.fillStyle = gradient(c, -sideHw, top, sideHw, smileY, ['#fff7fa', '#ffffff', '#f8e9ef']);
+  c.fill();
+  // 微笑线细珠光描边
+  c.beginPath();
+  c.moveTo(-sideHw + 1, smileY);
+  c.quadraticCurveTo(0, smileY + h * 0.11, sideHw - 1, smileY);
+  stroke(c, '#f6dce4', 1.2);
+}
+
+// 绘制闪粉渐变（甲尖密、向下渐疏的银白碎钻闪粉，参考 hand-mixed-nude-glitter.jpg）
+function drawGlitterGradient(c, shape, w, top, bottom) {
+  const h = bottom - top;
+  const specks = [
+    [0.0, 0.10, 2.2, '#ffffff'], [-0.36, 0.16, 1.9, '#f2edf7'], [0.34, 0.17, 2.1, '#ffffff'],
+    [-0.12, 0.21, 2.5, '#fff9eb'], [0.16, 0.23, 1.8, '#e3e8f8'], [-0.52, 0.26, 2.0, '#ffffff'],
+    [0.50, 0.27, 2.2, '#fff5dc'], [0.02, 0.30, 2.1, '#ffffff'], [-0.30, 0.34, 1.9, '#e9ecf7'],
+    [0.28, 0.35, 1.8, '#ffffff'], [-0.62, 0.38, 1.7, '#fff7e8'], [0.58, 0.39, 1.9, '#f0f4ff'],
+    [-0.14, 0.43, 1.6, '#ffffff'], [0.18, 0.45, 1.7, '#fff4dc'], [-0.46, 0.49, 1.5, '#e8eef8'],
+    [0.42, 0.51, 1.5, '#ffffff'], [-0.04, 0.56, 1.4, '#fff8ea'], [0.24, 0.60, 1.2, '#ffffff'],
+    [-0.28, 0.63, 1.2, '#eef2fc'], [0.08, 0.70, 1.0, '#ffffff'],
+  ];
+  for (const [u, t, r, col] of specks) {
+    const hw = Math.max(2, nailHalfWidthAt(shape, w, t) - 2.6);
+    dot(c, u * hw, top + h * t, r, col);
+  }
+  star(c, -2, top + h * 0.20, 4.5, '#ffffff', 4);
+  star(c, 5, top + h * 0.33, 3.6, '#fff8e2', 4);
+}
+
+// 绘制甲根亮片弧（沿甲根月牙排列的幻彩亮片弧）
+function drawCuticleSequins(c, shape, w, top, bottom) {
+  const h = bottom - top;
+  const cols = ['#fff6dc', '#f6dce9', '#d8f0ff', '#fff8eb', '#ffe6f0', '#dff4ff', '#fff6dc'];
+  for (let i = 0; i < 7; i++) {
+    const f = (i - 3) / 3; // -1..1
+    const t = 0.86 - (1 - f * f) * 0.06;
+    const hw = nailHalfWidthAt(shape, w, t) - 3.2;
+    const sx = f * hw * 0.86;
+    const sy = top + h * t;
+    dot(c, sx, sy, i === 3 ? 2.8 : 2.2, cols[i]);
+    dot(c, sx - 0.6, sy - 0.6, 0.9, '#ffffff');
+  }
+  star(c, 0, top + h * 0.80, 4.2, '#ffffff', 4);
+}
+
+// 绘制黑波点（参考 hand-mixed-nude-glitter.jpg 的错落精致黑色波点）
+function drawPolkaDots(c, shape, w, top, bottom) {
+  const h = bottom - top;
+  const pts = [
+    [-0.22, 0.20, 2.0], [0.26, 0.27, 2.2], [-0.46, 0.38, 2.1],
+    [0.06, 0.43, 2.3], [0.52, 0.49, 2.0], [-0.30, 0.58, 2.3],
+    [0.24, 0.65, 2.1], [-0.48, 0.74, 1.9], [0.02, 0.78, 2.2],
+    [0.44, 0.81, 1.8],
+  ];
+  for (const [u, t, r] of pts) {
+    const hw = Math.max(2, nailHalfWidthAt(shape, w, t) - 3.2);
+    dot(c, u * hw, top + h * t, r, '#2f2228');
+  }
+}
+
+// 绘制猫眼光带（未拉磁前呈均匀细磁粉；拉磁后形成带角度与位置的高光丝绸光带）
+function drawCatEye(c, shape, w, top, bottom, catEye) {
+  const h = bottom - top;
+  const cy = top + h * 0.5;
+  if (!catEye || !catEye.formed) {
+    // 未拉磁状态：均匀散落的细微磁粉颗粒
+    const specks = [
+      [-0.4, 0.24], [0.3, 0.28], [-0.2, 0.38], [0.45, 0.42],
+      [-0.5, 0.52], [0.1, 0.54], [0.4, 0.64], [-0.3, 0.68],
+      [0.2, 0.76], [-0.1, 0.82],
+    ];
+    for (const [u, t] of specks) {
+      const hw = Math.max(2, nailHalfWidthAt(shape, w, t) - 3);
+      dot(c, u * hw, top + h * t, 1.25, '#f2e8f8');
+    }
+    return;
+  }
+  // 已拉磁光带：沿 angle 方向、在 pos ∈ [0.15, 0.85] 处呈现丝绒光晕带
+  const angle = catEye.angle ?? -0.55;
+  const pos = Math.max(0.18, Math.min(0.82, catEye.pos ?? 0.5));
+  const bandY = top + h * pos;
+  const hw = nailHalfWidthAt(shape, w, pos) - 2.2;
+  const dx = Math.cos(angle) * hw * 0.92;
+  const dy = Math.sin(angle) * hw * 0.92;
+  c.save();
+  c.lineCap = 'round';
+  // 外层宽丝绸柔光
+  c.beginPath();
+  c.moveTo(-dx, bandY - dy);
+  c.lineTo(dx, bandY + dy);
+  stroke(c, '#f8e6f4', 9.5);
+  // 中层亮丝光带
+  c.beginPath();
+  c.moveTo(-dx * 0.88, bandY - dy * 0.88);
+  c.lineTo(dx * 0.88, bandY + dy * 0.88);
+  stroke(c, '#fff6fc', 5.2);
+  // 核心高光细丝
+  c.beginPath();
+  c.moveTo(-dx * 0.74, bandY - dy * 0.74);
+  c.lineTo(dx * 0.74, bandY + dy * 0.74);
+  stroke(c, '#ffffff', 2.2);
+  star(c, 0, bandY, 5.2, '#ffffff', 4);
+  c.restore();
+}
+
+// 在甲面上贴放钻饰/蝴蝶结（支持大水钻 single、钻链 chain、满铺 full、爱心钻、蝴蝶结）
+function drawNailAccessory(c, acc, shape, w, top, bottom) {
+  if (!acc) return;
+  const h = bottom - top;
+  if (typeof acc === 'string') {
+    jewel(c, acc, 0, bottom - h * 0.36, 1.0);
+    return;
+  }
+  const { shape: kind = 'round', size = 'M', gemColor = 0, layout = 'single' } = acc;
+  const r = gemSizeRadii[size] || gemSizeRadii.M;
+  if (kind === 'bow') {
+    drawBow(c, 0, bottom - h * 0.36, 0.92);
+    return;
+  }
+  if (layout === 'chain') {
+    // 钻链：沿甲面中部弧线排列 5 颗施华洛世奇小钻（参考 hand-mixed-nude-glitter & nail-french-rhinestone-long）
+    const chainR = Math.min(r * 0.62, 4.4);
+    const tCenter = 0.56;
+    const hw = nailHalfWidthAt(shape, w, tCenter) - chainR - 1.2;
+    for (let i = -2; i <= 2; i++) {
+      const f = i / 2;
+      const gx = f * hw;
+      const gy = top + h * (tCenter - (1 - f * f) * 0.06);
+      const stoneR = i === 0 ? chainR * 1.18 : chainR * 0.9;
+      if (kind === 'heart') drawHeartGem(c, gx, gy, stoneR, gemColor);
+      else drawRoundGem(c, gx, gy, stoneR, gemColor);
+    }
+    return;
+  }
+  if (layout === 'full') {
+    // 满铺：错落排布的多颗施华洛世奇水晶铺满甲面中下区
+    const stoneR = Math.min(r * 0.56, 4.6);
+    const rows = [
+      [0.36, [-0.4, 0.4]],
+      [0.50, [-0.62, 0, 0.62]],
+      [0.64, [-0.66, 0, 0.66]],
+      [0.78, [-0.42, 0.42]],
+    ];
+    for (const [t, xs] of rows) {
+      const hw = Math.max(4, nailHalfWidthAt(shape, w, t) - stoneR - 1.5);
+      for (const u of xs) {
+        if (kind === 'heart') drawHeartGem(c, u * hw, top + h * t, stoneR, gemColor);
+        else drawRoundGem(c, u * hw, top + h * t, stoneR, gemColor);
+      }
+    }
+    return;
+  }
+  // 单颗主钻（大/中/小圆钻或爱心钻，半径严格遵循 gemSizeRadii）
+  const gy = bottom - h * 0.36;
+  if (kind === 'heart') drawHeartGem(c, 0, gy, r, gemColor);
+  else drawRoundGem(c, 0, gy, r, gemColor);
+}
+
+export function nail(c, n, x, y, angle, scale, shapeName = 'almond') {
   c.save();
   c.translate(x, y);
   c.rotate(angle);
   c.scale(scale, scale);
+  const shape = nailShapes[n.shape || shapeName] ? (n.shape || shapeName) : 'almond';
+  const dim = nailShapes[shape];
   const ink = inks[n.color] || (n.prep >= 3
-    ? ['', '#ffe6dc', '#fffbf7', '#eebdb7', false] : ['', '#f4afb0', '#ffded5', '#e48e96', false]);
-  const h = n.prep === 1 || n.prep === 2 ? 46 : 68;
-  const bottom = 27;
+    ? ['', '#ffe9e1', '#fffbf9', '#ecc0ba', false] : ['', '#f5b8ba', '#ffe3dc', '#e5959d', false]);
+  const h = n.prep === 1 || n.prep === 2 ? Math.min(46, dim.h) : dim.h;
+  const bottom = dim.bottom;
   const top = bottom - h;
-  const w = 36;
-  // Soft cuticle / side shadow
-  nailPath(c, w + 2.4, top + 1.5, bottom + 1.8);
-  c.fillStyle = '#d98b97';
+  const w = dim.w;
+
+  // 柔和甲缘阴影
+  nailPath(c, shape, w + 2.4, top + 1.5, bottom + 1.8);
+  c.fillStyle = '#dba0ab';
   c.fill();
-  // Main elongated oval nail body
-  nailPath(c, w, top, bottom);
+
+  // 甲面主体底色
+  nailPath(c, shape, w, top, bottom);
   c.fillStyle = gradient(c, -w / 2, 0, w / 2, 0, [ink[3], ink[2], ink[1], ink[1], ink[3]]);
   c.fill();
-  stroke(c, '#fff6ee', 1.5);
-  // Subtle fine shimmer specks for shimmer finishes (e.g. 裸粉细闪 / 深紫), drawn inside nail interior without clip/alpha
+  stroke(c, '#fff6ee', 1.4);
+
+  // 细闪甲油微粒
   if (ink[4]) {
     const specks = [
       [-6, top + h * 0.30, 1.2], [5, top + h * 0.25, 1.0],
@@ -148,26 +541,41 @@ export function nail(c, n, x, y, angle, scale) {
     ];
     for (const [sx, sy, sr] of specks) dot(c, sx, sy, sr, '#fff8ea');
   }
-  // Curved longitudinal gloss ribbon (omitted in matte filed prep===2 state)
+
+  // 款式图案层（法式 / 闪粉渐变 / 甲根亮片弧 / 黑波点 / 猫眼）
+  const style = n.pattern || n.style;
+  if (style === 'french') drawFrenchTip(c, shape, w, top, bottom);
+  else if (style === 'glitter') drawGlitterGradient(c, shape, w, top, bottom);
+  else if (style === 'cuticle') drawCuticleSequins(c, shape, w, top, bottom);
+  else if (style === 'polka') drawPolkaDots(c, shape, w, top, bottom);
+  if (n.style === 'cateye' || n.catEye) {
+    drawCatEye(c, shape, w, top, bottom, n.catEye || (n.targetAngle !== undefined ? { formed: true, angle: n.targetAngle, pos: n.targetPos ?? 0.5 } : null));
+  }
+
+  // 纵向弧形玻璃高光带（打磨磨砂阶段 prep === 2 时隐藏）
   if (n.prep !== 2) {
     c.save();
     c.beginPath();
-    c.moveTo(-w * 0.24, top + h * 0.16);
-    c.quadraticCurveTo(-w * 0.32, top + h * 0.44, -w * 0.22, top + h * 0.64);
+    c.moveTo(-w * 0.23, top + h * 0.16);
+    c.quadraticCurveTo(-w * 0.31, top + h * 0.46, -w * 0.21, top + h * 0.68);
     c.lineCap = 'round';
-    stroke(c, '#fff7f3', 3.2);
-    dot(c, -w * 0.15, top + h * 0.11, 2.2, '#ffffff');
+    stroke(c, '#fff7f3', 3.0);
+    dot(c, -w * 0.14, top + h * 0.11, 2.0, '#ffffff');
     c.restore();
   }
-  if (n.accessory) jewel(c, n.accessory, 0, bottom - h * 0.36, 1.02);
-  if (n.cured) star(c, 13, top + 10, 8.5, '#fff');
-  c.restore();
-}
 
-export function stroke(c, color, width) {
-  c.strokeStyle = color;
-  c.lineWidth = width;
-  c.stroke();
+  // 未烘干水润提示光晕（提醒需照 UV 灯）
+  if (n.wet) {
+    dot(c, w * 0.22, top + h * 0.22, 3.0, '#ffe8f8');
+    dot(c, w * 0.22, top + h * 0.22, 1.5, '#ffffff');
+  }
+
+  // 钻饰与蝴蝶结层
+  if (n.accessory) drawNailAccessory(c, n.accessory, shape, w, top, bottom);
+
+  // 已固化闪光星标
+  if (n.cured && !n.wet) star(c, 12, top + 12, 8, '#ffffff');
+  c.restore();
 }
 
 function arcLine(c, x, y, w, bend, color, thickness) {
@@ -177,31 +585,31 @@ function arcLine(c, x, y, w, bend, color, thickness) {
   stroke(c, color, thickness);
 }
 
-// One silhouette keeps the finger webs, knuckles and wrist continuous.
+// 修长手型轮廓（参考 hand-mixed-nude-glitter.jpg，纤长手指、柔润肤色）
 function silhouette(c) {
   c.beginPath();
-  c.moveTo(-58, 473);
-  c.bezierCurveTo(-51, 417, -88, 398, -113, 356);
-  c.bezierCurveTo(-128, 330, -148, 303, -164, 276);
-  c.bezierCurveTo(-188, 238, -150, 219, -126, 241);
-  c.bezierCurveTo(-111, 254, -99, 271, -91, 275);
-  c.bezierCurveTo(-74, 280, -101, 209, -102, 161);
-  c.bezierCurveTo(-106, 132, -114, 88, -117, 64);
-  c.bezierCurveTo(-121, 18, -72, 14, -65, 55);
-  c.bezierCurveTo(-58, 87, -49, 142, -39, 194);
-  c.bezierCurveTo(-32, 221, -28, 190, -29, 170);
-  c.bezierCurveTo(-31, 118, -30, 47, -28, 9);
-  c.bezierCurveTo(-25, -36, 25, -36, 28, 9);
-  c.bezierCurveTo(30, 50, 29, 123, 32, 180);
-  c.bezierCurveTo(34, 207, 41, 209, 43, 180);
-  c.bezierCurveTo(49, 127, 57, 85, 63, 52);
-  c.bezierCurveTo(71, 10, 118, 13, 116, 56);
-  c.bezierCurveTo(114, 97, 103, 143, 104, 212);
-  c.bezierCurveTo(105, 248, 112, 203, 117, 167);
-  c.bezierCurveTo(123, 130, 164, 130, 164, 167);
-  c.bezierCurveTo(163, 206, 154, 242, 149, 283);
-  c.bezierCurveTo(144, 342, 106, 371, 108, 433);
-  c.lineTo(110, 470);
+  c.moveTo(-54, 473);
+  c.bezierCurveTo(-48, 417, -86, 398, -110, 356);
+  c.bezierCurveTo(-126, 330, -144, 304, -160, 278);
+  c.bezierCurveTo(-182, 240, -146, 222, -122, 244);
+  c.bezierCurveTo(-108, 256, -96, 272, -88, 275);
+  c.bezierCurveTo(-72, 280, -96, 208, -98, 158);
+  c.bezierCurveTo(-102, 128, -110, 82, -112, 58);
+  c.bezierCurveTo(-116, 14, -68, 10, -61, 51);
+  c.bezierCurveTo(-55, 84, -46, 140, -37, 194);
+  c.bezierCurveTo(-30, 220, -26, 188, -27, 168);
+  c.bezierCurveTo(-28, 114, -27, 42, -25, 5);
+  c.bezierCurveTo(-22, -38, 22, -38, 25, 5);
+  c.bezierCurveTo(27, 46, 26, 120, 29, 178);
+  c.bezierCurveTo(31, 206, 38, 208, 40, 178);
+  c.bezierCurveTo(46, 124, 54, 80, 60, 48);
+  c.bezierCurveTo(68, 8, 113, 11, 111, 53);
+  c.bezierCurveTo(109, 94, 99, 142, 100, 212);
+  c.bezierCurveTo(101, 248, 108, 202, 113, 165);
+  c.bezierCurveTo(119, 128, 158, 128, 158, 165);
+  c.bezierCurveTo(157, 204, 148, 242, 144, 283);
+  c.bezierCurveTo(139, 342, 102, 371, 104, 433);
+  c.lineTo(106, 470);
   c.closePath();
 }
 
@@ -210,78 +618,77 @@ function knuckles(c, i) {
   c.save();
   c.translate(x, y);
   c.rotate(a);
-  const l = [67, 155, 209, 170, 90][i];
-  const width = i === 4 ? 22 : 26;
-  // Tapered side lighting and slim joint creases.
+  const l = [67, 158, 212, 172, 92][i];
+  const width = i === 4 ? 21 : 24;
   c.beginPath();
   c.moveTo(-width, 2);
-  c.bezierCurveTo(-width, -42, width, -43, width, 2);
+  c.bezierCurveTo(-width, -40, width, -41, width, 2);
   c.lineTo(width - 1, l * 0.67);
-  c.quadraticCurveTo(14, l + 22, -6, l);
+  c.quadraticCurveTo(13, l + 22, -5, l);
   c.quadraticCurveTo(-width, l * 0.83, -width, 2);
-  c.fillStyle = gradient(c, -width, 0, width, 0, ['#ce676326','#fff3d777','#fff3d733','#ae45442e']);
+  c.fillStyle = gradient(c, -width, 0, width, 0, ['#ce676322', '#fff4e075', '#fff4e030', '#ae454428']);
   c.fill();
   c.lineCap = 'round';
-  arcLine(c, 0, 44, 12, -4, '#ae4c4a5c', 1.7);
-  arcLine(c, 1, 49, 8, -3, '#ae4c4a47', 1.3);
+  arcLine(c, 0, 44, 11, -4, '#ae4c4a52', 1.6);
+  arcLine(c, 1, 49, 7, -3, '#ae4c4a3d', 1.2);
   if (i > 0 && i < 4) {
-    arcLine(c, 0, 104, 14, 6, '#bf615458', 2);
-    arcLine(c, 0, 109, 10, 5, '#bf615447', 1.4);
+    arcLine(c, 0, 106, 13, 6, '#bf61544e', 1.8);
+    arcLine(c, 0, 111, 9, 5, '#bf61543d', 1.3);
   }
-  if (i === 3 || i === 1) {
-    const y = i === 3 ? 131 : 74;
-    for (const dy of i === 3 ? [0, 10] : [0]) {
-      arcLine(c, -1, y + dy, 26, 9, '#ca895e', 7);
-      arcLine(c, -1, y + dy - 1, 26, 9, '#f6c46c', 5);
-      arcLine(c, -4, y + dy - 1, 14, 6, '#fff6c2', 3);
-    }
-    if (i === 3) {
-      dot(c, 0, y + 9, 12, '#d09248');
-      jewel(c, 'pearl', 0, y + 8, 0.78);
-    }
+  if (i === 2) {
+    // 纤细银白素圈戒指（呼应 hand-mixed-nude-glitter.jpg）
+    arcLine(c, 0, 140, 23, 8, '#b9bcc8', 5.5);
+    arcLine(c, 0, 139, 23, 8, '#f4f6fb', 3.4);
+    arcLine(c, -4, 139, 10, 4, '#ffffff', 1.8);
+  }
+  if (i === 3) {
+    arcLine(c, -1, 132, 24, 8, '#ca895e', 6);
+    arcLine(c, -1, 131, 24, 8, '#f6c46c', 4.2);
+    dot(c, 0, 139, 9.5, '#d09248');
+    drawRoundGem(c, 0, 138, 6.2, 0);
   }
   c.restore();
 }
 
-export function hand(c, x, y, k, nails) {
+export function hand(c, x, y, k, nails, shapeName = 'almond') {
   c.save();
   c.translate(x, y);
   c.scale(k, k);
   c.save();
-  c.translate(6, 10);
+  c.translate(5, 9);
   silhouette(c);
-  c.globalAlpha = 0.18;
+  c.globalAlpha = 0.16;
   c.fillStyle = theme.coral;
   c.fill();
   c.restore();
   silhouette(c);
-  c.fillStyle = gradient(c, -147, 72, 140, 100, ['#f6b19f','#ffd1b9','#ffdfca','#ffc5b2','#f5a99e']);
+  c.fillStyle = gradient(c, -142, 72, 136, 100, ['#f8cfc3', '#ffeae0', '#fff4ee', '#ffe4d9', '#f7c8be']);
   c.fill();
-  stroke(c, '#db8f89', 2);
+  stroke(c, '#dfa39d', 1.8);
   for (let i = 0; i < 5; i++) knuckles(c, i);
-  // Pleated silk cuff, scalloped lace and a gold and pearl bracelet.
-  const satin = gradient(c, -74, 0, 122, 0, ['#ec879e','#ffbcc7','#ffe4e2','#ffa2b6','#e87795']);
-  rect(c, -75, 445, 199, 49, 21, satin, '#df7890');
+  // 淡粉绸缎袖口与珍珠细手链
+  const satin = gradient(c, -70, 0, 118, 0, ['#f5b5c5', '#ffdce5', '#fff4f6', '#ffccd9', '#f2aac0']);
+  rect(c, -71, 445, 192, 48, 20, satin, '#e594a9');
   for (let i = 0; i < 10; i++) {
-    const sx = -56 + 18 * i;
-    rect(c, sx - 4, 452, 7, 39, 4, '#ffd1d6');
-    dot(c, sx, 446, 11, '#fff5e9');
-    dot(c, sx, 445, 4, '#e6a68d');
+    const sx = -53 + 17.5 * i;
+    rect(c, sx - 3.5, 452, 6.5, 38, 3.5, '#ffd4da');
+    dot(c, sx, 446, 10, '#fff7ee');
+    dot(c, sx, 445, 3.5, '#e6a68d');
   }
-  arcLine(c, 25, 418, 85, 32, '#d69766', 6);
-  arcLine(c, 25, 418, 85, 32, '#ffdd8d', 3);
-  for (let i = -6; i <= 6; i++) {
-    jewel(c, 'pearl', 25 + 14 * i, 421 - 0.45 * i * i, 0.57);
+  arcLine(c, 24, 419, 82, 30, '#d69766', 5.5);
+  arcLine(c, 24, 419, 82, 30, '#ffdd8d', 2.8);
+  for (let i = -5; i <= 5; i++) {
+    jewel(c, 'pearl', 24 + 15 * i, 422 - 0.45 * i * i, 0.56);
   }
-  jewel(c, 'bow', 25, 438, 1.68);
-  nails.forEach((n, i) => nail(c, n, ...tips[i], i === 4 ? 0.87 : 1));
+  drawBow(c, 24, 438, 1.5);
+  nails.forEach((n, i) => nail(c, n, ...tips[i], i === 4 ? 0.88 : 1, shapeName));
   c.restore();
 }
 
-export function well(c, x, y, selected) {
-  dot(c, x, y + 4, 41, theme.shadow);
-  dot(c, x, y, 42, selected ? theme.rose : theme.rim);
-  dot(c, x, y, selected ? 37 : 40, selected ? theme.blush : theme.card);
+export function well(c, x, y, selected, r = 40) {
+  dot(c, x, y + 3, r, theme.shadow);
+  dot(c, x, y, r + 1, selected ? theme.rose : theme.rim);
+  dot(c, x, y, selected ? r - 4 : r - 1, selected ? theme.blush : theme.card);
 }
 
 // 甲油瓶中央液面采样锚点（相对于热区中心的偏移系数，供视觉 ΔE 测试对齐真实渲染液芯）
@@ -327,28 +734,24 @@ export function bottle(c, box, i, selected, phase = 0) {
   const lift = selected ? -4 * u : 0;
 
   c.save();
-  // 1. 背景托盘 / 选中高亮外框（确保淡粉白背景上无论浅色还是深色甲油都清晰可辨）
   if (selected) {
-    rect(c, box.x + 3, box.y + 3, box.w - 6, box.h - 6, 18 * u, '#ffe4ec', theme.rose, 2.8);
+    rect(c, box.x + 2, box.y + 2, box.w - 4, box.h - 4, 18 * u, '#ffe4ec', theme.rose, 2.8);
     star(c, cx - 28 * u, cy - 26 * u, 6.5 * u, '#f6b84c', 4);
   } else {
-    rect(c, box.x + 4, box.y + 5, box.w - 8, box.h - 8, 16 * u, '#fffafc', '#f0cfd8', 1.4);
+    rect(c, box.x + 3, box.y + 3, box.w - 6, box.h - 6, 16 * u, '#fffafc', '#f0cfd8', 1.4);
   }
 
   c.translate(cx, cy + lift);
   c.scale(u, u);
 
-  // 2. 瓶底浅粉投影
   c.beginPath();
   c.ellipse(0, selected ? 39 : 36.5, selected ? 23 : 25, selected ? 4.2 : 5, 0, 0, Math.PI * 2);
   c.fillStyle = selected ? '#efb6c7' : theme.shadow;
   c.fill();
 
-  // 3. 瓶颈（透明磨砂玻璃 + 内含细刷杆）
   rect(c, -8.5, -14.5, 17, 10, 3, gradient(c, -8.5, 0, 8.5, 0, ['#ead4dc', '#ffffff', '#f6e3ea', '#d6b4c1']), '#b88595', 1.4);
   rect(c, -2, -13, 4, 8, 1.5, '#c99ba9');
 
-  // 4. 瓶盖（珠光淡粉白修长圆角瓶盖 + 鎏金颈环）
   c.beginPath();
   c.moveTo(-9, -37);
   c.quadraticCurveTo(0, -39.5, 9, -37);
@@ -358,17 +761,13 @@ export function bottle(c, box, i, selected, phase = 0) {
   c.fillStyle = gradient(c, -11, 0, 11, 0, ['#e8c6d1', '#fffbf9', '#f7e0e7', '#cfa1b1']);
   c.fill();
   stroke(c, selected ? theme.rose : '#9d6b7d', selected ? 1.8 : 1.5);
-  // 瓶盖竖向高光棱
   rect(c, -5.5, -35, 3, 18, 1.5, '#fffcfd');
-  // 鎏金颈环
   rect(c, -11.5, -17.5, 23, 4.2, 2, gradient(c, -11, 0, 11, 0, ['#d9a252', '#fff0be', '#e7ba6d']), '#b07b38', 1);
 
-  // 5. 玻璃瓶身外壳（厚玻璃壁）
   bottleGlassPath(c, 54, -5.5, 36.5, 6.5);
   c.fillStyle = gradient(c, -27, 0, 27, 0, ['#f3dde5', '#ffffff', '#fffafd', '#eed3dd']);
   c.fill();
 
-  // 6. 瓶内甲油液体 + 液面起伏（直接闭合路径绘制，不依赖 clip 或半透明填充）
   const wave = Math.sin(phase * 2.4 + i * 1.15) * (selected ? 2.4 : 1.7);
   const wave2 = Math.cos(phase * 2.0 + i * 0.9) * (selected ? 1.8 : 1.3);
   const liqTop = 2.6;
@@ -385,12 +784,10 @@ export function bottle(c, box, i, selected, phase = 0) {
     c.closePath();
   }
 
-  // 液面后缘（淡色弯月面，体现 3D 液面起伏）
   liquidPath(liqTop + 0.4 + wave * 0.5, liqTop - 3.6 + wave2, liqTop + 3.4 - wave2, liqTop - 0.4 - wave * 0.5);
   c.fillStyle = light;
   c.fill();
 
-  // 主体甲油液（中央区域保持纯正颜色库基准色 base，两侧保留玻璃折射暗部过渡）
   liquidPath(liqTop + 2.8 - wave * 0.45, liqTop + 5.8 + wave, liqTop - 1.4 - wave, liqTop + 2.2 + wave * 0.45);
   const liqGrad = c.createLinearGradient(liqL, 0, liqR, 0);
   liqGrad.addColorStop(0, dark);
@@ -400,7 +797,6 @@ export function bottle(c, box, i, selected, phase = 0) {
   c.fillStyle = liqGrad;
   c.fill();
 
-  // 细闪款式（裸粉细闪 / 深紫）在瓶内边缘点缀细微珠光闪点，避开中心采样区
   if (shimmer) {
     const specks = [
       [-14, 12, 1.3], [14, 13, 1.2], [-14, 24, 1.3], [13, 25, 1.2],
@@ -409,35 +805,29 @@ export function bottle(c, box, i, selected, phase = 0) {
     for (const [sx, sy, sr] of specks) dot(c, sx, sy, sr, '#fff9eb');
   }
 
-  // 液面高光弧线
   c.beginPath();
   c.moveTo(-19, liqTop + 2.7 - wave * 0.35);
   c.bezierCurveTo(-7, liqTop + 5.3 + wave * 0.9, 8, liqTop - 0.8 - wave * 0.9, 19, liqTop + 2.1 + wave * 0.35);
   c.lineCap = 'round';
   stroke(c, '#fff8fb', 1.5);
 
-  // 7. 玻璃厚底反光 + 两侧玻璃高光条
   rect(c, -16, 32.3, 32, 2.5, 1.2, '#ffffff');
-  // 左侧竖向弧形玻璃高光
   c.beginPath();
   c.moveTo(-20.2, 4.5);
   c.quadraticCurveTo(-22, 16, -20.2, 27.5);
   c.lineCap = 'round';
   stroke(c, '#fffcfd', 3.0);
   dot(c, -18.5, 0.2, 1.9, '#ffffff');
-  // 右侧细玻璃反光
   c.beginPath();
   c.moveTo(20.6, 7.5);
   c.lineTo(20.1, 25.5);
   c.lineCap = 'round';
   stroke(c, '#fff5f8', 1.5);
 
-  // 8. 玻璃瓶身清晰外轮廓（选中态玫瑰红加粗描边，未选中态玫瑰灰描边）
   bottleGlassPath(c, 54, -5.5, 36.5, 6.5);
   stroke(c, selected ? theme.rose : '#ae7c8c', selected ? 2.4 : 1.7);
   c.restore();
 
-  // 9. 选中态右上角高对比度勾选徽章（不遮挡瓶身颜色液芯）
   if (selected) {
     const badge = bottleCheckPoint(box);
     const br = 12 * u;
@@ -459,13 +849,13 @@ export function swatch(c, x, y, i, selected, phase = 0) {
 
 export function mat(c, x, y, w, h, phase) {
   const radius = Math.min(w / 2, h / 2);
-  const satin = gradient(c, x, y - h / 2, x, y + h / 2, [theme.blush, '#fff2ef', '#ffdde7']);
+  const satin = gradient(c, x, y - h / 2, x, y + h / 2, ['#fff6f8', '#ffffff', '#fff3f6']);
   rect(c, x - w / 2, y - h / 2, w, h, radius, satin, theme.rim, 2);
-  rect(c, x - w / 2 + 10, y - h / 2 + 10, w - 20, h - 20, radius - 10, null, theme.card, 3);
+  rect(c, x - w / 2 + 10, y - h / 2 + 10, w - 20, h - 20, radius - 10, null, theme.card, 2.5);
   for (let i = 0; i < 6; i++) {
     const a = (i - 2.5) / 3;
     const sx = x + Math.cos(a * 1.1) * (i % 2 ? 1 : -1) * w * 0.46;
     const sy = y + a * h * 0.5;
-    star(c, sx, sy, 10 + 7 * Math.sin(phase * 3 + i * 5), '#fffef3');
+    star(c, sx, sy, 9 + 6 * Math.sin(phase * 3 + i * 5), '#fffef3');
   }
 }

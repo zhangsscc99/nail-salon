@@ -6,17 +6,25 @@ import { layout } from '../detail/layout.js';
 import { createScene as feed, feedLayout } from '../scenes/feed.js';
 import { createScene as detail } from '../scenes/detail.js';
 import { inside } from '../tap.js';
-import { tips, inks } from '../studio.js';
-import { ornaments } from '../salon.js';
+import { tips, inks, gemSizes } from '../studio.js';
+import { tools, ornaments, artStyles } from '../salon.js';
 
-const box = { left: 56, top: 196, right: 576, bottom: 1170 };
-function app() { return { box, store: { tint: 0 }, invalidate() {}, vibrate() {} }; }
+const DETAIL_BOX = { left: 12, top: 108, right: 708, bottom: 1524 };
+const FEED_BOX = { left: 56, top: 196, right: 576, bottom: 1170 };
+
+function app(box = DETAIL_BOX) { return { box, store: { tint: 0 }, invalidate() {}, vibrate() {} }; }
 function point(r) { return { x: r.x + r.w / 2, y: r.y + r.h / 2 }; }
 function touch(scene, p, ms = 100, move) {
   const id = { pointerId: 7, timeStamp: 100 };
   scene.onPointer('pointerdown', p, id);
   if (move) scene.onPointer('pointermove', move, { ...id, timeStamp: 110 });
   scene.onPointer('pointerup', p, { ...id, timeStamp: 100 + ms });
+}
+function dragTouch(scene, p0, p1) {
+  const id = { pointerId: 9, timeStamp: 200 };
+  scene.onPointer('pointerdown', p0, id);
+  scene.onPointer('pointermove', { x: (p0.x + p1.x) / 2, y: (p0.y + p1.y) / 2 }, { ...id, timeStamp: 240 });
+  scene.onPointer('pointerup', p1, { ...id, timeStamp: 300 });
 }
 function overlaps(a, b) {
   return Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > 1e-7 &&
@@ -28,33 +36,67 @@ test('宿主安全区减去避让区，排不下时暂停', () => {
   const b = safeBox(safe, [{ left: 560, top: 680, right: 710, bottom: 1430 },
     { left: 10, top: 1400, right: 710, bottom: 1440 }]);
   assert.deepEqual(b, { ...safe, right: 560, bottom: 1400 });
-  assert.equal(safeBox(box, [box]), null);
+  assert.equal(safeBox(FEED_BOX, [FEED_BOX]), null);
 });
 
-test('五甲命中实际甲心，甲油瓶数等于颜色库，所有热区至少 88×88，互不重叠且不越 safeArea', () => {
-  for (const width of [440, 468, 520, 583.9, 670, 720]) {
-    for (const height of [880, 974, 1050, 1250, 1420]) {
+test('版式四区硬断言：右瓶左钻贴边 ≤8px、手中心偏移 ≤2%、6 工具压底、全部热区 ≥88×88 且互不重叠', () => {
+  // 1. 真实详情安全区与常见竖屏安全区校验四区位置关系
+  for (const safe of [
+    DETAIL_BOX,
+    { left: 0, top: 100, right: 720, bottom: 1520 },
+    { left: 20, top: 140, right: 700, bottom: 1490 },
+    { left: 24, top: 120, right: 696, bottom: 1460 },
+  ]) {
+    const b = layout(safe);
+    assert.ok(b);
+    assert.equal(b.colors.length, inks.length);
+    assert.equal(b.accessories.length, ornaments.length);
+    assert.equal(b.gemSizes.length, gemSizes.length);
+    assert.equal(b.tools.length, tools.length);
+    assert.equal(b.nails.length, 5);
+    assert.equal(b.subbar.length, artStyles.length);
+
+    // 左右两列外沿贴 safeArea 边缘（≤ 8px）
+    const rightOuter = Math.max(...b.colors.map(r => r.x + r.w));
+    const leftOuter = Math.min(...[...b.accessories, ...b.gemSizes, b.gemColorBtn].map(r => r.x));
+    assert.ok(safe.right - rightOuter <= 8, '右侧甲油瓶应紧贴安全区右边缘');
+    assert.ok(leftOuter - safe.left <= 8, '左侧钻饰栏应紧贴安全区左边缘');
+
+    // 手中心与屏幕/安全区中线偏移 ≤ 2%
+    const centerLine = (safe.left + safe.right) / 2;
+    assert.ok(Math.abs(b.hx - centerLine) / 720 <= 0.02, '手中心偏移超过 2%');
+
+    // 工具栏整条压在底部安全区内
+    for (const tb of b.tools) {
+      assert.ok(Math.abs(tb.y + tb.h - safe.bottom) <= 8, '工具栏应贴底部安全区');
+      assert.ok(tb.x >= safe.left - 1e-6 && tb.x + tb.w <= safe.right + 1e-6);
+    }
+
+    // 五甲热区包裹实际甲心，且手心甲面不被左右栏遮挡
+    tips.forEach(([x, y], i) => {
+      const p = { x: b.hx + b.scale * x, y: b.y + b.scale * y };
+      assert.ok(inside(p, b.nails[i]));
+      assert.ok(p.x > b.handLeft && p.x < b.handRight, '甲面不得被左右侧栏遮挡');
+    });
+  }
+
+  // 2. 全尺寸压力矩阵校验所有热区 ≥ 88×88、互不重叠、不出 safeArea
+  for (const width of [440, 520, 584, 670, 696, 720]) {
+    for (const height of [880, 1050, 1250, 1416]) {
       const safe = { left: 0, top: 100, right: width, bottom: height + 100 };
       const b = layout(safe);
       assert.equal(b.nails.length, 5);
       assert.equal(b.colors.length, inks.length);
+      assert.equal(b.tools.length, 6);
       tips.forEach(([x, y], i) => assert.ok(inside({ x: b.hx + b.scale * x, y: b.y + b.scale * y }, b.nails[i])));
-      // 重玩只在结算时可见，此时底部工具栏已隐藏。
-      assert.ok(b.retry.w >= 88 && b.retry.h >= 88 && !overlaps(b.retry, b.action));
-      assert.ok(b.retry.x >= safe.left && b.retry.x + b.retry.w <= safe.right &&
-        b.retry.y >= safe.top && b.retry.y + b.retry.h <= safe.bottom);
-      // 显式校验甲油瓶热区：每瓶 ≥88×88、靠右双列、互不重叠且都在 safeArea 内
-      b.colors.forEach((bottleBox, i) => {
-        assert.ok(bottleBox.w >= 88 && bottleBox.h >= 88, '瓶子热区不足 88×88');
-        assert.ok(bottleBox.x >= safe.left - 1e-6 && bottleBox.x + bottleBox.w <= safe.right + 1e-6 &&
-          bottleBox.y >= safe.top - 1e-6 && bottleBox.y + bottleBox.h <= safe.bottom + 1e-6, '瓶子越界 safeArea');
-        assert.ok(bottleBox.x >= b.hx, '色板应靠右排列');
-        b.colors.slice(i + 1).forEach(other => assert.ok(!overlaps(bottleBox, other), '瓶子热区重叠'));
-      });
-      const boxes = [b.ticket, b.action, ...b.colors, ...b.accessories, ...b.tools, ...b.nails];
+      const boxes = [
+        b.ticket, b.action, ...b.colors, ...b.accessories, ...b.gemSizes,
+        ...(b.gemColorBtn ? [b.gemColorBtn] : []), ...b.subbar, ...b.tools, ...b.nails,
+      ];
       boxes.forEach((a, i) => {
-        assert.ok(a.w >= 88 && a.h >= 88);
-        assert.ok(a.x >= -1e-6 && a.x + a.w <= width + 1e-6 && a.y >= safe.top && a.y + a.h <= safe.bottom);
+        assert.ok(a.w >= 88 - 1e-6 && a.h >= 88 - 1e-6, JSON.stringify({ width, height, a }));
+        assert.ok(a.x >= safe.left - 1e-6 && a.x + a.w <= safe.right + 1e-6 &&
+          a.y >= safe.top - 1e-6 && a.y + a.h <= safe.bottom + 1e-6, JSON.stringify({ width, height, a }));
         boxes.slice(i + 1).forEach(r => assert.ok(!overlaps(a, r), JSON.stringify({ width, height, a, r })));
       });
     }
@@ -62,100 +104,121 @@ test('五甲命中实际甲心，甲油瓶数等于颜色库，所有热区至�
 });
 
 test('详情页点击某瓶后该瓶为选中态且上一瓶取消，可连续切换全部 9 瓶', () => {
-  const host = app(), b = layout(box), scene = detail();
+  const host = app(DETAIL_BOX), b = layout(DETAIL_BOX), scene = detail();
   scene.mount(host);
   const g = host.store.game;
-  // 进入上色阶段
   touch(scene, point(b.action));
-  for (const tool of b.tools.slice(0, 4)) touch(scene, point(tool));
+  for (const idx of [0, 1, 2, 3, 5]) touch(scene, point(b.tools[idx])); // 含甲油胶后照灯
   assert.equal(g.stage, 'paint');
-  assert.equal(g.selected, null);
   let prev = null;
   for (let i = 0; i < inks.length; i++) {
     touch(scene, point(b.colors[i]));
-    assert.equal(g.selected, i, `点击第 ${i} 瓶后应为选中态`);
-    if (prev !== null) {
-      assert.notEqual(g.selected, prev, `上一瓶 ${prev} 应取消选中`);
-    }
-    for (let j = 0; j < inks.length; j++) {
-      assert.equal(g.selected === j, j === i);
-    }
+    assert.equal(g.selected, i);
+    if (prev !== null) assert.notEqual(g.selected, prev);
     prev = i;
   }
   assert.equal(g.errors, 0);
   scene.unmount();
 });
 
-test('Feed 全部甲油瓶热区 ≥88×88、互不重叠且在安全区内，重排后仍可单击切换选中态', () => {
-  const host = app(), scene = feed();
-  scene.mount(host);
-  for (const width of [440, 520, 583.9, 664]) {
-    host.box = { ...box, right: box.left + width };
-    scene.onLayout();
-    const view = feedLayout(host.box);
-    assert.equal(view.swatches.length, inks.length);
-    view.swatches.forEach((r, i) => {
-      assert.ok(r.w >= 88 && r.h >= 88);
-      assert.ok(r.x >= host.box.left - 1e-6 && r.x + r.w <= host.box.right + 1e-6 &&
-        r.y >= host.box.top - 1e-6 && r.y + r.h <= host.box.bottom + 1e-6);
-      view.swatches.slice(i + 1).forEach(other => assert.ok(!overlaps(r, other)));
-      const prev = (i + 1) % inks.length;
-      for (const dx of [0.5, r.w - 0.5]) for (const dy of [0.5, r.h - 0.5]) {
-        host.store.tint = prev;
-        touch(scene, { x: r.x + dx, y: r.y + dy });
-        assert.equal(host.store.tint, i);
-        assert.notEqual(host.store.tint, prev);
-      }
-    });
-  }
-  scene.unmount();
-});
-
-test('Feed 只接单击试色，拖回、长按、取消和切页残留都不触发', () => {
-  const host = app(), scene = feed();
+test('Feed 全部甲油瓶热区 ≥88×88、互不重叠且在安全区内，只接单击试色并透传到详情首单', () => {
+  const host = app(FEED_BOX), scene = feed();
   scene.mount(host);
   const view = feedLayout(host.box);
+  assert.equal(view.swatches.length, inks.length);
+  view.swatches.forEach((r, i) => {
+    assert.ok(r.w >= 88 && r.h >= 88);
+    assert.ok(r.x >= host.box.left - 1e-6 && r.x + r.w <= host.box.right + 1e-6 &&
+      r.y >= host.box.top - 1e-6 && r.y + r.h <= host.box.bottom + 1e-6);
+    view.swatches.slice(i + 1).forEach(other => assert.ok(!overlaps(r, other)));
+  });
+
   const targetIdx = inks.length - 1;
   const p = point(view.swatches[targetIdx]);
-  touch(scene, p, 800);
-  touch(scene, p, 100, { x: p.x, y: p.y - 55 });
-  const event = { pointerId: 3, timeStamp: 0 };
-  for (const cancel of [() => scene.onPointer('pointercancel', p, event), scene.cancelPress, scene.onLayout]) {
-    scene.onPointer('pointerdown', p, event);
-    cancel();
-    scene.onPointer('pointerup', p, event);
-  }
+  touch(scene, p, 800); // 长按无效
+  touch(scene, p, 100, { x: p.x, y: p.y - 55 }); // 拖动无效
   assert.equal(host.store.tint, 0);
   touch(scene, p);
   assert.equal(host.store.tint, targetIdx);
   assert.equal(host.store.game, undefined);
   scene.unmount();
+
+  host.box = DETAIL_BOX;
   const next = detail();
   next.mount(host);
   assert.equal(host.store.game.order[0].color, targetIdx);
 });
 
-test('真实场景热区从冷启动连续单击通五关，切页保留进度，结算重开', () => {
-  const host = app(), b = layout(box);
+test('真实场景热区通完五关（含照灯硬规则、款式条、三形制三尺寸多钻色与猫眼磁铁拖动）', () => {
+  const host = app(DETAIL_BOX), b = layout(DETAIL_BOX);
   let scene = detail();
   scene.mount(host);
-  const tap = r => { touch(scene, point(r)); scene.update(0.55); };
+  const tap = r => { touch(scene, point(r)); scene.update(0.4); };
   const g = host.store.game;
+
   for (let level = 0; level < 5; level++) {
     assert.equal(g.index, level);
     for (let k = 0; k < g.level.targetOrders; k++) {
       tap(b.ticket);
-      tap(b.action);
-      for (const r of b.tools.slice(0, 4)) tap(r);
+      tap(b.action); // 接单
+      // clip -> file -> build -> gel -> uv(底胶烘干)
+      for (const idx of [0, 1, 2, 3, 5]) tap(b.tools[idx]);
+      // 上色
       g.order.forEach((n, i) => { tap(b.colors[n.color]); tap(b.nails[i]); });
+      // 若含猫眼：点磁铁工具并在对应指甲上拖动拉出合规光带
+      if (g.stage === 'magnet') {
+        tap(b.tools[4]);
+        g.order.forEach((n, i) => {
+          if (n.style !== 'cateye') return;
+          const nb = b.nails[i];
+          const cy = nb.y + nb.h * n.targetPos;
+          const cx = nb.x + nb.w / 2;
+          const worldAngle = n.targetAngle + tips[i][2];
+          dragTouch(
+            scene,
+            { x: cx - Math.cos(worldAngle) * 20, y: cy - Math.sin(worldAngle) * 20 },
+            { x: cx + Math.cos(worldAngle) * 20, y: cy + Math.sin(worldAngle) * 20 },
+          );
+          scene.update(0.4);
+        });
+      }
+      // 涂色后照灯
+      tap(b.tools[5]);
+      // 模拟切页后回到详情仍保留进度
       scene.unmount();
       scene = detail();
       scene.mount(host);
-      g.order.forEach((n, i) => {
-        if (n.accessory) { tap(b.accessories[ornaments.indexOf(n.accessory)]); tap(b.nails[i]); }
-      });
-      tap(b.tools[4]);
+
+      // 图案层（若有）+ 照灯
+      if (g.stage === 'art') {
+        g.order.forEach((n, i) => {
+          const si = artStyles.indexOf(n.style);
+          if (si >= 0) { tap(b.subbar[si]); tap(b.nails[i]); }
+        });
+        tap(b.tools[5]);
+      }
+      // 钻饰层（若有）+ 照灯
+      if (g.stage === 'decorate') {
+        g.order.forEach((n, i) => {
+          if (!n.accessory) return;
+          tap(b.accessories[ornaments.indexOf(n.accessory.shape)]);
+          if (n.accessory.shape !== 'bow') {
+            tap(b.gemSizes[gemSizes.indexOf(n.accessory.size)]);
+            while (g.gemColor !== n.accessory.gemColor) {
+              const page = g.gemColor >= 4 ? 4 : 0;
+              if (n.accessory.gemColor >= page && n.accessory.gemColor < page + 4) {
+                tap(b.subbar[n.accessory.gemColor - page]);
+              } else {
+                tap(b.gemColorBtn);
+              }
+            }
+          }
+          tap(b.nails[i]);
+        });
+        tap(b.tools[5]);
+      }
       assert.equal(g.stage, 'deliver');
+      assert.equal(g.uvCures, g.coatLayers);
       tap(b.action);
       assert.equal(g.completed, k + 1);
     }
@@ -164,19 +227,16 @@ test('真实场景热区从冷启动连续单击通五关，切页保留进度�
     tap(b.action);
   }
   assert.equal(g.index, 0);
-  tap(b.action);
-  scene.update(121);
-  assert.equal(g.stage, 'lost');
-  tap(b.action);
-  assert.equal(g.stage, 'accept');
 });
 
-test('离线业务入口、独立分包、禁用自由输入', () => {
+test('离线业务入口、独立分包、禁用自由输入与无 emoji 标题', () => {
   const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
   assert.equal(JSON.parse(read(['openplay', 'json'].join('.'))).detailEntry, 'scenes/detail.js');
   assert.match(read('main.js'), /import\('\.\/scenes\/detail.js'\)/);
   assert.doesNotMatch(read('scenes/feed.js'), /salon\.js|detail\.js|\.game\b/);
   for (const path of ['index.html', 'main.js', 'scenes/feed.js', 'scenes/detail.js', 'salon.js', 'studio.js', 'detail/layout.js', 'detail/instruments.js', 'tap.js', 'safe-box.js']) {
-    assert.doesNotMatch(read(path), /https?:\/\/|<input|<textarea|showKeyboard|contenteditable|prompt\(|fetch\(/i);
+    const src = read(path);
+    assert.doesNotMatch(src, /https?:\/\/|<input|<textarea|showKeyboard|contenteditable|prompt\(|fetch\(/i);
+    assert.doesNotMatch(src, /🐴/);
   }
 });

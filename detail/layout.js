@@ -1,60 +1,161 @@
 import { center } from '../tap.js';
-import { tips, inks } from '../studio.js';
+import { tips, inks, gemSizes } from '../studio.js';
+import { tools, ornaments, artStyles } from '../salon.js';
 
-// All coordinates use the same 720-wide design space as the host pointer adapter.
+// 版式规范（BRIEF-INTEGRATION.md 第 1 节）：
+// - 右侧：9 瓶甲油瓶，贴屏幕/安全区右边缘（外沿距 safeArea 右边 = 0px）
+// - 左侧：钻饰三形制 + 三档尺寸 + 钻色切换，贴屏幕/安全区左边缘（外沿距 safeArea 左边 = 0px）
+// - 正中：做美甲的手，水平居中（手心 hx 对齐容器/屏幕中线，偏移 ≤ 2%），不被两侧栏遮挡
+// - 底部：6 件美甲工具（指甲剪/磨甲片/建构甲/甲油胶/磁铁/UV 烤灯）整条压在底部安全区内
 export function layout(box) {
   if (!box) return null;
   const w = box.right - box.left;
-  const h = Math.min(1320, box.bottom - box.top);
+  const h = box.bottom - box.top;
   if (w < 440 || h < 880) return null;
+
   const x = box.left + w / 2;
-  const top = (box.top + box.bottom - h) / 2;
-  const bottom = top + h;
-  const workTop = top + Math.min(296, Math.max(224, h * 0.258));
-  const workBottom = bottom - 208;
+  const top = box.top;
+  const bottom = box.bottom;
+
+  // 1. 底部工具栏（6 工具）：宽 ≥ 528 时单排 6 格紧贴底部安全区；极窄容器自适应 2×3 贴底
+  const singleToolRow = w >= 528;
+  const toolH = singleToolRow ? 98 : 88;
+  const toolDockH = singleToolRow ? toolH : toolH * 2;
+  const toolBoxes = singleToolRow
+    ? Array.from({ length: tools.length }, (_, i) => {
+        const tw = w / tools.length;
+        return { x: box.left + i * tw, y: bottom - toolH, w: tw, h: toolH };
+      })
+    : Array.from({ length: tools.length }, (_, i) => {
+        const tw = w / 3;
+        const row = Math.floor(i / 3);
+        const col = i % 3;
+        return { x: box.left + col * tw, y: bottom - toolDockH + row * toolH, w: tw, h: toolH };
+      });
+
+  // 2. 操作/提示胶囊条：紧贴工具栏正上方
+  const actionH = 88;
+  const actionGap = 6;
+  const actionW = Math.min(460, w);
+  const action = { x: x - actionW / 2, y: bottom - toolDockH - actionGap - actionH, w: actionW, h: actionH };
+  const workBottom = action.y - 6;
+
+  // 3. 顶部 HUD + 订单卡（完整落在顶部安全区，不遮挡手部；极矮容器自动压缩为 ≥88 留足 5×88 工作区）
+  const needWork = Math.ceil(inks.length / 2) * 88;
+  const maxTicketBot = workBottom - needWork - 4;
+  const ticketY = Math.min(top + 72, Math.max(top + 56, maxTicketBot - 88));
+  const idealTicketH = Math.min(168, Math.max(122, Math.floor(h * 0.125)));
+  const ticketH = Math.max(88, Math.min(idealTicketH, maxTicketBot - ticketY));
+  const ticket = { x: box.left, y: ticketY, w, h: ticketH };
+  const workTop = ticketY + ticketH + 4;
   const workH = workBottom - workTop;
   const cy = (workTop + workBottom) / 2;
 
-  // 右侧双列甲油瓶色板（与颜色库数量保持一致；9 瓶排为内列 4 瓶居中 + 外列 5 瓶）
+  // 4. 右侧甲油瓶列（9 瓶）：高 ≥ 792 时单列 9 瓶紧贴右边缘；极矮容器自适应 2 列贴右边缘
   const count = inks.length;
-  const outerCount = Math.ceil(count / 2);
-  const innerCount = count - outerCount;
-  const colW = Math.min(92, Math.max(88, Math.floor((w - 340) / 2)));
-  const rowH = Math.max(88, Math.min(102, workH / outerCount));
-  const rightColX = box.right - colW / 2;
-  const innerColX = box.right - colW * 1.5;
-  const gridTop = cy - (rowH * outerCount) / 2;
-  const innerOffset = (outerCount - innerCount) / 2;
-  const colors = Array.from({ length: count }, (_, i) => {
-    const outer = i >= innerCount;
-    const cx = outer ? rightColX : innerColX;
-    const row = outer ? (i - innerCount) : (i + innerOffset);
-    return center(cx, gridTop + (row + 0.5) * rowH, colW, rowH);
-  });
+  const singleRightCol = workH >= count * 88;
+  const colW = singleRightCol ? Math.min(92, Math.max(88, Math.floor((w - 420) / 2))) : 88;
+  let colors;
+  let rightOccupied;
+  if (singleRightCol) {
+    const rowH = Math.min(106, workH / count);
+    const gridTop = cy - (rowH * count) / 2;
+    const colX = box.right - colW;
+    colors = Array.from({ length: count }, (_, i) => ({
+      x: colX,
+      y: gridTop + i * rowH,
+      w: colW,
+      h: rowH,
+    }));
+    rightOccupied = colW;
+  } else {
+    const outerCount = Math.ceil(count / 2);
+    const innerCount = count - outerCount;
+    const rowH = Math.max(88, Math.min(98, workH / outerCount));
+    const gridTop = cy - (rowH * outerCount) / 2;
+    const innerOffset = (outerCount - innerCount) / 2;
+    const outerX = box.right - colW;
+    const innerX = box.right - colW * 2;
+    colors = Array.from({ length: count }, (_, i) => {
+      const outer = i >= innerCount;
+      const row = outer ? (i - innerCount) : (i + innerOffset);
+      return { x: outer ? outerX : innerX, y: gridTop + row * rowH, w: colW, h: rowH };
+    });
+    rightOccupied = colW * 2;
+  }
 
-  // 左侧配饰栏（3 枚）
-  const accW = 88;
-  const accStep = Math.max(88, Math.min(118, workH / 3));
-  const accessories = Array.from({ length: 3 }, (_, i) => center(box.left + accW / 2, cy + (i - 1) * accStep, accW, 88));
+  // 5. 左侧钻饰与配饰列：紧贴左边缘（外沿 = box.left）
+  //    3 形制（圆钻/爱心/蝴蝶结）+ 3 尺寸档（小/中/大）+ 1 钻色切换 = 7 格
+  const leftW = colW;
+  const leftTotal = ornaments.length + gemSizes.length + 1; // 7
+  const leftFitsSingle = workH >= leftTotal * 88;
+  let accessories;
+  let sizeBoxes;
+  let gemColorBtn;
+  let leftOccupied = leftW;
 
-  // 中央手模区（严格位于左侧配饰栏与右侧双列甲油瓶之间，不压手掌与工具栏）
-  const handLeft = box.left + accW;
-  const handRight = box.right - colW * 2;
+  if (leftFitsSingle) {
+    const rowH = Math.min(104, workH / leftTotal);
+    const startY = cy - (rowH * leftTotal) / 2;
+    accessories = ornaments.map((_, i) => ({ x: box.left, y: startY + i * rowH, w: leftW, h: rowH }));
+    sizeBoxes = gemSizes.map((_, i) => ({ x: box.left, y: startY + (ornaments.length + i) * rowH, w: leftW, h: rowH }));
+    gemColorBtn = { x: box.left, y: startY + (ornaments.length + gemSizes.length) * rowH, w: leftW, h: rowH };
+  } else {
+    // 极矮容器回退：左外列排 3 形制 + 钻色，尺寸档尽量排在左内列（若宽度允许）
+    const accCount = ornaments.length + 1;
+    const rowH = Math.max(88, Math.min(96, workH / accCount));
+    const startY = cy - (rowH * accCount) / 2;
+    accessories = ornaments.map((_, i) => ({ x: box.left, y: startY + i * rowH, w: leftW, h: rowH }));
+    gemColorBtn = { x: box.left, y: startY + ornaments.length * rowH, w: leftW, h: rowH };
+    if (w - leftW - rightOccupied >= 264 + leftW) {
+      const sRowH = Math.max(88, Math.min(96, workH / gemSizes.length));
+      const sStartY = cy - (sRowH * gemSizes.length) / 2;
+      sizeBoxes = gemSizes.map((_, i) => ({ x: box.left + leftW, y: sStartY + i * sRowH, w: leftW, h: sRowH }));
+      leftOccupied = leftW * 2;
+    } else {
+      sizeBoxes = [];
+    }
+  }
+
+  // 6. 中央走廊（手居中，左右对称贴边时 hx === x === 360，偏移 0%）
+  const handLeft = box.left + leftOccupied;
+  const handRight = box.right - rightOccupied;
   const handW = handRight - handLeft;
-  const hx = (handLeft + handRight) / 2;
-  const scale = Math.max(0.58, Math.min((handW - 10) / 332, (workH - 12) / 536, 1.15));
+  const hx = singleRightCol && leftFitsSingle ? x : (handLeft + handRight) / 2;
+
+  // 7. 款式/钻色快捷条（位于中央走廊顶部、订单卡正下方、手模上方，宽足够时 4 格横排）
+  const subBarFits = handW >= artStyles.length * 88 && workH >= 520;
+  let subbar = [];
+  let handTop = workTop;
+  if (subBarFits) {
+    const subH = 88;
+    const subW = Math.min(112, Math.floor((handW - 8) / artStyles.length));
+    const totalSubW = subW * artStyles.length;
+    const subX0 = hx - totalSubW / 2;
+    subbar = Array.from({ length: artStyles.length }, (_, i) => ({
+      x: subX0 + i * subW,
+      y: workTop,
+      w: subW,
+      h: subH,
+    }));
+    handTop = workTop + subH + 6;
+  }
+
+  // 8. 手模比例与五甲 88×88 命中区（完全落在中央走廊内、互不重叠、精准包裹实际甲心）
+  const handAreaH = workBottom - handTop;
+  const scale = Math.max(0.57, Math.min((handW - 12) / 336, (handAreaH - 12) / 536, 1.12));
   const midOff = tips[2][1] * scale;
-  const minHy = workTop + 88 - midOff - 2;
-  const idealHy = cy - 216 * scale;
-  const maxHy = workBottom - 492 * scale;
+  const minHy = handTop + 88 - midOff;
+  const idealHy = (handTop + workBottom) / 2 - 216 * scale;
+  const maxHy = workBottom - Math.max(494 * scale, (tips[0][1] * scale) + 44);
   const y = Math.max(minHy, Math.min(idealHy, Math.max(minHy, maxHy)));
 
-  // 五片甲 88×88 命中区：均包裹对应甲心、互不重叠且留在手模走廊内
   const ty = tips.map(t => y + t[1] * scale);
   const tx = tips.map(t => hx + t[0] * scale);
+
   const midBot = Math.max(
-    workTop + 88,
-    Math.min(ty[4] - 88 - 0.5, ty[3] - 0.5, ty[2] + Math.max(2, Math.min(20, (ty[3] - ty[2]) * 0.45)))
+    handTop + 88,
+    Math.min(ty[4] - 88 - 0.5, ty[3] - 0.5, ty[2] + Math.max(2, Math.min(24, (ty[3] - ty[2]) * 0.45)))
   );
   const midBox = { x: Math.max(handLeft, Math.min(handRight - 88, tx[2] - 44)), y: midBot - 88, w: 88, h: 88 };
   const band1Top = midBot;
@@ -66,11 +167,16 @@ export function layout(box) {
   const nails = [thmBox, idxBox, midBox, rngBox, pnkBox];
 
   return {
-    x, hx, y, cy, scale, w, h, top, nails,
-    tools: Array.from({ length: 5 }, (_, i) => center(x + (i - 2) * w / 5, bottom - 55, w / 5, 110)),
-    colors, accessories,
-    ticket: { x: box.left, y: top + 77, w, h: workTop - top - 82 },
-    retry: center(x, bottom - 65, 300, 90),
-    action: center(x, bottom - 160, Math.min(440, w), 92),
+    x, hx, y, cy, scale, w, h, top, bottom, workTop, workBottom, handLeft, handRight,
+    nails,
+    tools: toolBoxes,
+    colors,
+    accessories,
+    gemSizes: sizeBoxes,
+    gemColorBtn,
+    subbar,
+    ticket,
+    retry: center(x, bottom - 56, 300, 90),
+    action,
   };
 }

@@ -24,8 +24,8 @@ export function feedLayout(box) {
   }
   const handTop = box.top + 178;
   const handBot = box.bottom - rowH * 2 - 14;
-  const scale = Math.min(w / 425, (handBot - handTop) / 585);
-  const y = (handTop + handBot) / 2 - 218 * scale;
+  const scale = Math.min(w / 425, (handBot - handTop) / 590);
+  const y = (handTop + handBot) / 2 - 216 * scale;
   return { x, y, scale, swatches };
 }
 
@@ -56,11 +56,18 @@ export function createScene() {
       const w = right - left;
       const { x, y, scale, swatches } = view;
       const tint = ((app.store.tint % inks.length) + inks.length) % inks.length;
-      const nails = [null, 'gem', null, 'bow', 'pearl'].map(accessory => ({ color: tint, accessory, cured: true }));
+      // 长杏仁甲展示手模：纯色钻链 / 法式 / 闪粉+大爱心钻 / 猫眼光带 / 黑波点+蝴蝶结
+      const nails = [
+        { color: tint, style: 'solid', shape: 'almond', accessory: { shape: 'round', size: 'S', gemColor: 0, layout: 'chain' }, cured: true },
+        { color: tint, style: 'french', pattern: 'french', shape: 'almond', accessory: null, cured: true },
+        { color: tint, style: 'glitter', pattern: 'glitter', shape: 'almond', accessory: { shape: 'heart', size: 'L', gemColor: 2, layout: 'single' }, cured: true },
+        { color: tint, style: 'cateye', shape: 'almond', catEye: { formed: true, angle: -0.52, pos: 0.5, valid: true }, accessory: null, cured: true },
+        { color: tint, style: 'polka', pattern: 'polka', shape: 'almond', accessory: { shape: 'bow', size: 'M', gemColor: null, layout: 'single' }, cured: true },
+      ];
       label(c, app.font, app.title, x, top + 60, 68, w, theme.rose, true);
       label(c, app.font, '点色板试色 · ' + inks[tint][0], x, top + 132, 32, w);
       mat(c, x, y + 220 * scale, 392 * scale, 578 * scale, time);
-      hand(c, x, y, scale, nails);
+      hand(c, x, y, scale, nails, 'almond');
       swatches.forEach((r, i) => bottle(c, r, i, tint === i, time));
     },
   };

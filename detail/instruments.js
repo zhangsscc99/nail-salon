@@ -1,10 +1,12 @@
 import { rect, dot, stroke, gradient, star } from '../studio.js';
 
-export function instrument(c, index, x, y) {
+// 6 件美甲工具图标：0 指甲剪 / 1 磨甲片 / 2 建构甲片 / 3 甲油胶 / 4 磁铁 / 5 UV 烤灯
+export function instrument(c, index, x, y, scale = 0.88) {
   const edge = '#ac596f';
   c.save();
   c.translate(x, y);
-  c.rotate([-0.64, 0.66, 0.35, -0.12, 0][index]);
+  c.scale(scale, scale);
+  c.rotate([-0.64, 0.66, 0.35, -0.12, -0.25, 0][index] || 0);
   const silver = gradient(c, -15, 0, 15, 0, ['#b2c1d6', '#ffffff', '#b9cee4', '#9babc2']);
   const pink = gradient(c, -20, 0, 20, 0, ['#e77991', '#ffd6d9', '#f88fa4']);
   switch (index) {
@@ -45,12 +47,33 @@ export function instrument(c, index, x, y) {
       star(c, 0, 13, 13, '#fff3e3');
       break;
     case 4:
+      // 猫眼磁铁棒（粉金双极 U 型磁铁 + 吸光磁感星芒）
+      c.beginPath();
+      c.arc(0, -4, 20, Math.PI, 0, false);
+      c.lineTo(20, 20);
+      c.lineTo(9, 20);
+      c.lineTo(9, -4);
+      c.arc(0, -4, 9, 0, Math.PI, true);
+      c.lineTo(-9, 20);
+      c.lineTo(-20, 20);
+      c.closePath();
+      c.fillStyle = gradient(c, -20, 0, 20, 0, ['#e56b8c', '#ffb6c8', '#e56b8c']);
+      c.fill();
+      stroke(c, edge, 2.6);
+      // 银色磁极头
+      rect(c, -20, 12, 11, 11, 2.5, silver, edge, 2);
+      rect(c, 9, 12, 11, 11, 2.5, silver, edge, 2);
+      // 磁力高光波纹
+      star(c, 0, 26, 7, '#f2a43c', 4);
+      break;
+    case 5:
       rect(c, -35, -22, 70, 47, 20, '#f8cfdd', edge, 3);
       rect(c, -35, 8, 70, 18, 8, '#c48cbc', edge, 3);
       rect(c, -26, 10, 52, 13, 6, '#e6c6fc');
       rect(c, -11, -15, 22, 11, 4, edge);
       dot(c, 0, -10, 3, '#ffdb98');
       for (let i = -1; i <= 1; i++) star(c, 14 * i, 16, 7, '#fff');
+      break;
   }
   c.restore();
 }

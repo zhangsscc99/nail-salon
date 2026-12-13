@@ -3,10 +3,9 @@
 //   - Feed 页（scenes/feed.js）和详情页（scenes/detail.js）是同一个互动内容实例，共用画布和试色
 //   - Feed 首屏上报后预加载详情分包，切到详情才挂载
 //   - 生命周期只用 dy.onLifecycleChange：注册时同步拿到当前场景，之后切页、切后台、回前台都走它；宿主未指定场景时默认 Feed
-//   - 布局按 dy.getSafeArea() 的快照：在 safeArea 里、避开 avoidAreas；dy.watchSafeArea 到了就重排。没有快照时用保守留边
+//   - 布局按 dy.getSafeArea() 的快照：在 safeArea 里、避开 avoidAreas；dy.watchSafeArea 到了就重排。没有快照时按场景使用保守留边
 //   - 同步初始化时先拿 dy.deferFeedReady() 的 ready，首个场景画出来、点按接好后调用它，标记 SDK 首屏就绪
 //   - 使用宿主的详情跳转按钮，布局为它留出位置
-// 通过全局 dy 使用已接入的能力（接口见 .dy/dy.d.ts）；文字绘制在画布上，中文字体随包提供（fonts/）。
 
 import { theme } from './studio.js';
 import { singleTap } from './tap.js';
@@ -20,8 +19,9 @@ const TITLE = '急速美甲室';
 const W = 720;
 const H = 1560;
 const MIN_HIT = 88;
-// 没有宿主快照时的保守留边（设计坐标，container.md「安全区」）
-const FALLBACK = { left: 56, top: 196, right: W * 0.8, bottom: H * 0.75 };
+// 没有宿主快照时的保守留边（设计坐标）：Feed 避让右侧互动列与底部描述；详情页居中对称贴边留安全区
+export const FALLBACK_FEED = { left: 56, top: 196, right: W * 0.8, bottom: H * 0.75 };
+export const FALLBACK_DETAIL = { left: 12, top: 108, right: W - 12, bottom: H - 36 };
 
 // ---------------- 画布和坐标 ----------------
 const canvas = document.createElement('canvas');
@@ -42,14 +42,14 @@ function applyCanvasSize() {
   return true;
 }
 
-// 先确定主画布尺寸再取 2D 上下文，避免首屏重复重建底层 RenderBuffer。
 applyCanvasSize();
 const ctx = canvas.getContext('2d');
 let snapshot = dy.getSafeArea();
-let box = layoutBox();
+let wanted = '';
+let activeName = '';
+let box = null;
 let font = 'sans-serif';
 
-// 逻辑像素（安全区快照）换成设计坐标 720×1560
 function toDesign(x, y) {
   return { x: (x * view.dpr - view.ox) / view.scale, y: (y * view.dpr - view.oy) / view.scale };
 }
@@ -67,7 +67,10 @@ function designRect(rect) {
 }
 
 function layoutBox() {
-  if (!snapshot?.safeArea) return FALLBACK;
+  if (!snapshot?.safeArea) {
+    const scene = wanted || activeName || fallbackScene;
+    return scene === 'detail' ? FALLBACK_DETAIL : FALLBACK_FEED;
+  }
   return safeBox(designRect(snapshot.safeArea), (snapshot.avoidAreas || []).map(designRect), W, H);
 }
 
@@ -88,7 +91,6 @@ const app = {
   get font() {
     return font;
   },
-  // box 是当前能放按钮和文字的矩形（设计坐标），放不下时为 null
   get box() {
     return box;
   },
@@ -99,7 +101,6 @@ const app = {
   vibrate() {
     if (typeof dy.vibrateShort !== 'function') return;
     const now = performance.now();
-    // 节流震动 IPC，避免高频连点/拖动塞满宿主 Binder 队列。
     if (now - lastVibrateAt < 70) return;
     lastVibrateAt = now;
     dy.vibrateShort({});
@@ -113,8 +114,6 @@ function loadDetailModule() {
 
 const loaded = { feed: createFeedScene };
 let active = null;
-let activeName = '';
-let wanted = '';
 let switching = null;
 let loadFailed = false;
 let readyCalled = false;
@@ -163,7 +162,6 @@ function render() {
   ctx.fillText(loadFailed ? '详情加载失败，点此重试' : '正在加载详情…', (box.left + box.right) / 2, box.bottom - MIN_HIT / 2);
 }
 
-// 首个场景画出来、点按接好、有地方放按钮时调用 ready，只调一次
 function markReady() {
   if (readyCalled || paused || !active || activeName !== wanted || !box) return;
   readyCalled = true;
@@ -174,7 +172,6 @@ function markReady() {
   }, 0);
 }
 
-// switchScene 切到 name：加载中又来了切换时，加载完再切到最后要的那个
 function switchScene(name) {
   if (name !== wanted) {
     retryTap.cancel();
@@ -183,11 +180,13 @@ function switchScene(name) {
     scheduleFrame();
   }
   wanted = name;
+  box = layoutBox();
   if (switching || name === activeName || loadFailed) return;
   if (loaded[name]) {
     if (active) active.unmount();
     active = loaded[name]();
     activeName = name;
+    box = layoutBox();
     active.mount(app);
     render();
     markReady();
@@ -249,7 +248,6 @@ const retryTap = singleTap();
       scheduleFrame();
     } else if (active && activeName === wanted) {
       active.onPointer(type, point, e);
-      // 场景在静止态（update 返回 false）停掉 RAF 后，非 move 输入保底唤醒一次重绘，避免结算/重开按钮点击后画面定格。
       if (type !== 'pointermove') scheduleFrame();
     }
   });
@@ -271,7 +269,6 @@ function frame(now) {
   if (paused) return;
   const dt = Math.max(0, (now - last) / 1000);
   last = now;
-  // update 返回 false 时场景已静止，等下一次输入或状态变化再画。
   const animating = active?.update && active.update(dt) !== false;
   render();
   markReady();
@@ -293,10 +290,10 @@ async function loadFont() {
 }
 
 // ---------------- 启动 ----------------
-// 浏览器也会加载 dy。只在没有原生宿主和转换器的普通网页中读取开发入口。
 const browserDetail = !window.GameGlobal && !window.tt &&
   (window.location.hash === '#detail' || new URLSearchParams(window.location.search).get('scene') === 'detail');
 const fallbackScene = browserDetail ? 'detail' : 'feed';
+box = layoutBox();
 
 if (typeof dy.setPreferredFramesPerSecond === 'function') dy.setPreferredFramesPerSecond(60);
 dy.onLifecycleChange(function (state) {
