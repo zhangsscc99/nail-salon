@@ -148,7 +148,7 @@ export async function measureHandPixels(scale = 1.0, shapeName = 'almond', raw =
   const handH = maxY - minY + 1;
   const handAspectWH = handW / handH;
 
-  // 2. 定位四长指（食/中/无名/小指，对应 tips[1..4]）的指尖、指蹼与中段宽度
+  // 2. 定位四长指（小/无名/中/食指，对应 tips[0..3]，左手手背朝外不镜像）的指尖、指蹼与中段宽度
   // 辅助：在行 y 的 spans 中找距离预期中心 x 最近且宽度合理的指段
   const tipPx = tips.map(([tx, ty, a]) => ({ x: ox + tx * scale, y: oy + ty * scale, a }));
 
@@ -159,12 +159,12 @@ export async function measureHandPixels(scale = 1.0, shapeName = 'almond', raw =
 
   function fingerSpanAt(y, idx, spans = allSpans[Math.round(y)]) {
     const x = axisX(y, idx);
-    return spans.find(([l, r]) => Math.abs((l + r) / 2 - x) < 20 * scale && r - l < 55 * scale);
+    return spans.find(([l, r]) => Math.abs((l + r) / 2 - x) < 20 * scale && r - l < 58 * scale);
   }
 
   // 找每根长指的最顶端不透明像素（甲尖 y）
   const fingerTipY = {};
-  for (const idx of [1, 2, 3, 4]) {
+  for (const idx of [0, 1, 2, 3]) {
     let topY = H;
     const startY = Math.max(0, Math.floor(tipPx[idx].y - 105 * scale));
     const endY = Math.min(H - 1, Math.ceil(tipPx[idx].y + 20 * scale));
@@ -174,7 +174,7 @@ export async function measureHandPixels(scale = 1.0, shapeName = 'almond', raw =
     fingerTipY[idx] = topY;
   }
 
-  // 找三处相邻长指指蹼（1-2, 2-3, 3-4）：从较高指尖往下扫描，最后一个仍存在分离间隙的行即指蹼
+  // 找三处相邻长指指蹼（0-1 小-无名, 1-2 无名-中, 2-3 中-食）：从较高指尖往下扫描，最后一个仍存在分离间隙的行即指蹼
   function findWebY(leftIdx, rightIdx) {
     const startY = Math.ceil(Math.max(fingerTipY[leftIdx], fingerTipY[rightIdx]) + 25 * scale);
     const endY = Math.min(maxY, Math.ceil(oy + 340 * scale));
@@ -187,47 +187,125 @@ export async function measureHandPixels(scale = 1.0, shapeName = 'almond', raw =
     throw new Error('未找到指蹼 ' + leftIdx + '-' + rightIdx);
   }
 
+  const web01 = findWebY(0, 1);
   const web12 = findWebY(1, 2);
   const web23 = findWebY(2, 3);
-  const web34 = findWebY(3, 4);
   const fingerWebY = {
-    1: web12,
+    0: web01,
+    1: (web01 + web12) / 2,
     2: (web12 + web23) / 2,
-    3: (web23 + web34) / 2,
-    4: web34,
+    3: web23,
   };
 
-  // 量取四长指甲面真实像素长（独立渲染 nail() 以精确获取每指的甲长）
-  function measureNailLen(fingerIdx) {
+  // 独立渲染并量取五片甲的几何指标：像素面积、甲长、甲宽、宽高比、甲轴倾角、甲上/下缘水平倾角
+  function linearSlopeDeg(pts) {
+    if (pts.length < 3) throw new Error('边缘样本不足');
+    const meanX = pts.reduce((s, p) => s + p.x, 0) / pts.length;
+    const meanY = pts.reduce((s, p) => s + p.y, 0) / pts.length;
+    const xx = pts.reduce((s, p) => s + (p.x - meanX) ** 2, 0);
+    const xy = pts.reduce((s, p) => s + (p.x - meanX) * (p.y - meanY), 0);
+    return Math.atan(xy / xx) * 180 / Math.PI;
+  }
+
+  function measureNailMetrics(fingerIdx) {
     const nc = document.createElement('canvas');
-    const ns = Math.round(180 * scale);
-    nc.width = ns;
-    nc.height = ns;
+    nc.width = W;
+    nc.height = H;
     const nctx = nc.getContext('2d', { willReadFrequently: true });
-    const fScale = nailScales ? nailScales[fingerIdx] : (fingerIdx === 4 ? 0.86 : 1.0);
-    nail(nctx, sampleNails[fingerIdx], ns / 2, ns * 0.6, 0, scale * fScale, shapeName);
-    const nd = nctx.getImageData(0, 0, ns, ns).data;
-    let ny0 = ns, ny1 = -1;
-    for (let y = 0; y < ns; y++) {
-      for (let x = 0; x < ns; x++) {
-        if (nd[4 * (y * ns + x) + 3] > 160) {
-          if (y < ny0) ny0 = y;
-          if (y > ny1) ny1 = y;
-          break;
+    const fScale = nailScales ? nailScales[fingerIdx] : (fingerIdx === 0 ? 0.78 : 1.0);
+    nail(nctx, sampleNails[fingerIdx], ox + tips[fingerIdx][0] * scale, oy + tips[fingerIdx][1] * scale, tips[fingerIdx][2], scale * fScale, shapeName);
+    const nd = nctx.getImageData(0, 0, W, H).data;
+    let nMinX = W, nMaxX = -1, nMinY = H, nMaxY = -1, area = 0;
+    let sumX = 0, sumA = 0;
+    const rows = [];
+    for (let y = 0; y < H; y++) {
+      let left = W, right = -1;
+      for (let x = 0; x < W; x++) {
+        const a = nd[4 * (y * W + x) + 3];
+        if (a > 0) { sumX += x * a; sumA += a; }
+        if (a <= 160) continue;
+        if (x < left) left = x;
+        if (x > right) right = x;
+        if (x < nMinX) nMinX = x;
+        if (x > nMaxX) nMaxX = x;
+        if (y < nMinY) nMinY = y;
+        if (y > nMaxY) nMaxY = y;
+        area++;
+      }
+      if (right >= left) rows.push({ y, x: (left + right) / 2 });
+    }
+    const width = nMaxX - nMinX + 1;
+    const height = nMaxY - nMinY + 1;
+    const cx = sumX / Math.max(1, sumA);
+    const slice = rows.slice(Math.floor(rows.length * 0.25), Math.floor(rows.length * 0.75));
+    const meanY = slice.reduce((s, p) => s + p.y, 0) / slice.length;
+    const xy = slice.reduce((s, p) => s + (p.y - meanY) * p.x, 0);
+    const yy = slice.reduce((s, p) => s + (p.y - meanY) ** 2, 0);
+    const axisDeg = Math.atan(-xy / yy) * 180 / Math.PI;
+
+    // 亚像素上/下缘轮廓：在每列以 alpha=128 线性插值求精确边界，再相对质心 cx 对称采样拟合水平倾角
+    const yTopMap = new Map();
+    const yBotMap = new Map();
+    for (let x = Math.max(0, nMinX - 1); x <= Math.min(W - 1, nMaxX + 1); x++) {
+      let yt = -1, yb = -1;
+      for (let y = Math.max(0, nMinY - 1); y <= Math.min(H - 1, nMaxY + 1); y++) {
+        const a = nd[4 * (y * W + x) + 3];
+        if (a >= 128) {
+          if (yt < 0) {
+            const prev = y > 0 ? nd[4 * ((y - 1) * W + x) + 3] : 0;
+            yt = (y - 1) + (128 - prev) / Math.max(1, a - prev);
+          }
+          const next = y < H - 1 ? nd[4 * ((y + 1) * W + x) + 3] : 0;
+          yb = y + (a - 128) / Math.max(1, a - next);
         }
       }
+      if (yt >= 0) {
+        yTopMap.set(x, yt);
+        yBotMap.set(x, yb);
+      }
     }
-    return ny1 - ny0 + 1;
+    function sampleEdge(map, xf) {
+      const x0 = Math.floor(xf), x1 = Math.ceil(xf);
+      if (!map.has(x0) || !map.has(x1)) return null;
+      if (x0 === x1) return map.get(x0);
+      const t = xf - x0;
+      return map.get(x0) * (1 - t) + map.get(x1) * t;
+    }
+    const maxSpan = width * 0.30;
+    const topPts = [];
+    const botPts = [];
+    for (let d = 0.5; d <= maxSpan; d += 0.5) {
+      const tl = sampleEdge(yTopMap, cx - d), tr = sampleEdge(yTopMap, cx + d);
+      const bl = sampleEdge(yBotMap, cx - d), br = sampleEdge(yBotMap, cx + d);
+      if (tl !== null && tr !== null) {
+        topPts.push({ x: cx - d, y: tl }, { x: cx + d, y: tr });
+      }
+      if (bl !== null && br !== null) {
+        botPts.push({ x: cx - d, y: bl }, { x: cx + d, y: br });
+      }
+    }
+    return {
+      index: fingerIdx,
+      area,
+      width,
+      height,
+      aspectWH: width / Math.max(1, height),
+      axisDeg,
+      topEdgeDeg: linearSlopeDeg(topPts),
+      bottomEdgeDeg: linearSlopeDeg(botPts),
+    };
   }
+
+  const nailMetrics = [0, 1, 2, 3, 4].map(measureNailMetrics);
 
   // 计算每根长指的中段垂直宽、露指全长、单指长宽比、甲长/指节长
   const fingers = [];
-  for (const idx of [1, 2, 3, 4]) {
+  for (const idx of [0, 1, 2, 3]) {
     const tipY = fingerTipY[idx];
     const webY = fingerWebY[idx];
     const a = tipPx[idx].a;
     const totalLen = (webY - tipY) / Math.cos(a);
-    const nailLen = measureNailLen(idx);
+    const nailLen = nailMetrics[idx].height;
     // 在皮肤指身中段（甲根下方至指蹼之间的 35%、50%、65% 处）采样垂直宽
     const cuticleY = tipY + nailLen * Math.cos(a);
     const sampleWidths = [];
@@ -254,9 +332,9 @@ export async function measureHandPixels(scale = 1.0, shapeName = 'almond', raw =
 
   // 3. 三处指缝中段水平留白间隙（各指对在距指蹼 50% 高度处）
   const gapPairs = [
-    { name: 'index-middle', l: 1, r: 2, web: web12 },
-    { name: 'middle-ring',  l: 2, r: 3, web: web23 },
-    { name: 'ring-pinky',   l: 3, r: 4, web: web34 },
+    { name: 'pinky-ring',   l: 0, r: 1, web: web01 },
+    { name: 'ring-middle',  l: 1, r: 2, web: web12 },
+    { name: 'middle-index', l: 2, r: 3, web: web23 },
   ];
   const gaps = [];
   for (const pair of gapPairs) {
@@ -271,16 +349,16 @@ export async function measureHandPixels(scale = 1.0, shapeName = 'almond', raw =
   const fingerGapRatio = avgGapPx / avgFingerW;
 
   // 4. 腕宽 / 掌宽：
-  // 掌骨段掌宽：指蹼下方 [maxWeb + 4% handH, maxWeb + 10% handH]（对齐 Ref1 y=785 位于 maxWeb=725 下方 8.8% 处）中主掌体的最大宽度（不含分离拇指）
+  // 掌骨段掌宽：指蹼下方 [maxWeb + 4% handH, maxWeb + 10% handH] 中主掌体的最大宽度（不含分离拇指）
   // 手腕最窄宽：手底部上方 [minY + 80% handH, maxY - 2% handH] 区间内的最小整行宽度
-  const maxWeb = Math.max(web12, web23, web34);
+  const maxWeb = Math.max(web01, web12, web23);
   let palmW = 0, palmY = maxWeb;
   const palmY0 = Math.round(maxWeb + handH * 0.04);
   const palmY1 = Math.round(maxWeb + handH * 0.10);
   for (let y = palmY0; y <= palmY1; y++) {
     const spans = allSpans[y] || [];
     if (!spans.length) continue;
-    // 取包含中指中心线附近的主掌体 span（若拇指与掌体分离则自动排除拇指尖）
+    // 取包含中指中心线附近的主掌体 span（若拇指与掌体分离则自动排除拇指）
     const mainSpan = spans.reduce((best, s) => ((s[1] - s[0]) > (best[1] - best[0]) ? s : best), spans[0]);
     const w = mainSpan[1] - mainSpan[0] + 1;
     if (w > palmW) { palmW = w; palmY = y; }
@@ -297,17 +375,17 @@ export async function measureHandPixels(scale = 1.0, shapeName = 'almond', raw =
   }
   const wristToPalm = wristW / palmW;
 
-  // 5. 拇指造型五项像素实测（BRIEF-ROUND2 第 6 节：基部平滑、长度/宽度比例、甲面积/末段指节、甲轴与指轴夹角）
+  // 5. 右侧拇指（与照片同侧不镜像）造型五项像素实测 + 五指轴线
   const skinRowSpans = y => rowSpans(y, skinData);
 
-  // 5.1 拇指外缘与掌缘连接平滑度：在手腕/大鱼际至拇指中段区间沿左外轮廓等距采样，计算相邻线段切向角突变最大值
+  // 5.1 拇指外缘与掌缘连接平滑度：在手腕/右侧大鱼际至拇指中段区间沿右外轮廓等距采样，计算相邻线段切向角突变最大值
   const curvePts = [];
   const curveStep = Math.max(6, Math.round(12 * scale));
   const curveYTop = Math.round(oy + 278 * scale);
   const curveYBot = Math.round(oy + 448 * scale);
   for (let y = curveYTop; y <= curveYBot; y += curveStep) {
     const sp = skinRowSpans(y);
-    if (sp.length) curvePts.push([sp[0][0], y]);
+    if (sp.length) curvePts.push([sp[sp.length - 1][1], y]);
   }
   let thumbBaseCurvatureMaxDeg = 0;
   for (let i = 1; i < curvePts.length - 1; i++) {
@@ -321,7 +399,7 @@ export async function measureHandPixels(scale = 1.0, shapeName = 'almond', raw =
     if (diff > thumbBaseCurvatureMaxDeg) thumbBaseCurvatureMaxDeg = diff;
   }
 
-  // 5.2 定位拇指虎口（拇指最左侧 span 与主掌体分离的最后一行）及拇指皮肤尖端
+  // 5.2 定位右侧拇指虎口（拇指最右侧 span 与主掌体分离的最后一行）及拇指皮肤尖端
   const thumbStartY = Math.round(oy + 190 * scale);
   const thumbEndY = Math.round(oy + 380 * scale);
   let thumbSkinTipY = H;
@@ -330,11 +408,11 @@ export async function measureHandPixels(scale = 1.0, shapeName = 'almond', raw =
   for (let y = thumbStartY; y <= thumbEndY; y++) {
     const sp = skinRowSpans(y);
     if (sp.length >= 2) {
-      const leftSpan = sp[0];
-      if (leftSpan[1] < ox - 60 * scale) {
+      const rightSpan = sp[sp.length - 1];
+      if (rightSpan[0] > ox + 60 * scale) {
         if (y < thumbSkinTipY) thumbSkinTipY = y;
         thumbWebY = y;
-        thumbSpans.push({ y, l: leftSpan[0], r: leftSpan[1] });
+        thumbSpans.push({ y, l: rightSpan[0], r: rightSpan[1] });
       }
     }
   }
@@ -375,58 +453,44 @@ export async function measureHandPixels(scale = 1.0, shapeName = 'almond', raw =
     const width = rows.reduce((sum, p) => sum + p.r - p.l + 1, 0) / rows.length * Math.cos(angle);
     return { proximal, distal, bend: Math.abs(proximal - distal), angle: degrees(angle), drift, turns, width };
   }
-  const shafts = [measureShaft(thumbSpans)];
-  for (const [i, web] of [web12, Math.min(web12, web23), Math.min(web23, web34), web34].entries()) {
+
+  // 五指轴线顺序（左→右）：小指(0)、无名指(1)、中指(2)、食指(3)、拇指(4)
+  const shafts = [];
+  for (const [i, web] of [web01, Math.min(web01, web12), Math.min(web12, web23), web23].entries()) {
     const spans = [];
-    for (let y = fingerTipY[i + 1]; y <= web; y++) {
-      const span = fingerSpanAt(y, i + 1, skinRowSpans(y));
+    for (let y = fingerTipY[i]; y <= web; y++) {
+      const span = fingerSpanAt(y, i, skinRowSpans(y));
       if (span) spans.push({ y, l: span[0], r: span[1] });
     }
     shafts.push(measureShaft(spans));
   }
+  shafts.push(measureShaft(thumbSpans));
 
-  const thumb = shafts[0];
+  const thumb = shafts[4];
   const thumbMidW = thumb.width;
   const thumbShaftAngle = thumb.angle * Math.PI / 180;
   let thumbTipWithNailY = H;
-  for (let y = Math.max(0, Math.round(oy + 170 * scale)); y <= thumbWebY; y++) {
+  for (let y = Math.max(0, Math.round(oy + 150 * scale)); y <= thumbWebY; y++) {
     const sp = allSpans[y] || [];
-    if (sp.length >= 2 && sp[0][1] < ox - 60 * scale) { thumbTipWithNailY = y; break; }
+    if (sp.length >= 2 && sp[sp.length - 1][0] > ox + 60 * scale) { thumbTipWithNailY = y; break; }
   }
   const thumbTotalLen = (thumbWebY - thumbTipWithNailY) / Math.cos(thumbShaftAngle);
-  const indexFinger = fingers.find(f => f.index === 1);
+  const indexFinger = fingers.find(f => f.index === 3);
   const thumbToIndexLen = thumbTotalLen / indexFinger.totalLen;
   const thumbToIndexWidth = thumbMidW / indexFinger.midW;
 
   // 5.3 拇指甲实测像素面积 vs 拇指末段指节实测像素面积
-  const tnCanvas = document.createElement('canvas');
-  tnCanvas.width = W;
-  tnCanvas.height = H;
-  const tnCtx = tnCanvas.getContext('2d', { willReadFrequently: true });
-  nail(tnCtx, sampleNails[0], ox + tips[0][0] * scale, oy + tips[0][1] * scale, tips[0][2], scale * nailScales[0], shapeName);
-  const tnData = tnCtx.getImageData(0, 0, W, H).data;
-  let thumbNailArea = 0;
-  const nailRows = [];
-  for (let y = 0; y < H; y++) {
-    let left = W, right = -1;
-    for (let x = 0; x < W; x++) {
-      if (tnData[4 * (y * W + x) + 3] <= 160) continue;
-      left = Math.min(left, x);
-      right = x;
-      thumbNailArea++;
-    }
-    if (right >= left) nailRows.push({ y, x: (left + right) / 2 });
-  }
-  const nailAxis = axis(nailRows, 0.3, 0.75);
-  const thumbAxisAngleDiffDeg = Math.abs(degrees(nailAxis) - thumb.distal);
+  const thumbNailArea = nailMetrics[4].area;
+  const thumbAxisAngleDiffDeg = Math.abs(nailMetrics[4].axisDeg - thumb.distal);
 
   // 拇指末段指节（从拇指含甲最顶端起向下至皮肤露指 72% 高度处的拇指实体像素面积）
   const distalBottomY = Math.round(thumbSkinTipY + (thumbWebY - thumbSkinTipY) * 0.72);
   let thumbDistalArea = 0;
   for (let y = thumbTipWithNailY; y <= distalBottomY; y++) {
     const sp = allSpans[y] || [];
-    if (sp.length >= 2 && sp[0][1] < ox - 60 * scale) {
-      thumbDistalArea += (sp[0][1] - sp[0][0] + 1);
+    if (sp.length >= 2 && sp[sp.length - 1][0] > ox + 60 * scale) {
+      const rs = sp[sp.length - 1];
+      thumbDistalArea += (rs[1] - rs[0] + 1);
     }
   }
   const thumbNailAreaRatio = thumbNailArea / Math.max(1, thumbDistalArea);
@@ -435,8 +499,24 @@ export async function measureHandPixels(scale = 1.0, shapeName = 'almond', raw =
   return {
     scale,
     shapeName,
+    bounds: {
+      minX: r3((minX - ox) / scale),
+      maxX: r3((maxX - ox) / scale),
+      minY: r3((minY - oy) / scale),
+      maxY: r3((maxY - oy) / scale),
+    },
     shafts,
-    pinkyToRing: fingers[3].totalLen / fingers[2].totalLen,
+    nails: nailMetrics.map(n => ({
+      index: n.index,
+      area: n.area,
+      width: n.width,
+      height: n.height,
+      aspectWH: r3(n.aspectWH),
+      axisDeg: r3(n.axisDeg),
+      topEdgeDeg: r3(n.topEdgeDeg),
+      bottomEdgeDeg: r3(n.bottomEdgeDeg),
+    })),
+    pinkyToRing: fingers[0].totalLen / fingers[1].totalLen,
     handW: r3(handW),
     handH: r3(handH),
     palmW: r3(palmW),
@@ -453,8 +533,8 @@ export async function measureHandPixels(scale = 1.0, shapeName = 'almond', raw =
       nailToPhalanx: r3(nailToPhalanx),
     },
     thumbProfile: {
-      distalDeg: r3(thumb.distal), proximalDeg: r3(thumb.proximal), nailDeg: r3(degrees(nailAxis)),
-      webY: thumbWebY - oy, indexWebY: web12 - oy, tipY: thumbTipWithNailY - oy,
+      distalDeg: r3(thumb.distal), proximalDeg: r3(thumb.proximal), nailDeg: r3(nailMetrics[4].axisDeg),
+      webY: thumbWebY - oy, indexWebY: web23 - oy, tipY: thumbTipWithNailY - oy,
       width: r3(thumbMidW), length: r3(thumbTotalLen), thumbNailArea, thumbDistalArea,
     },
     thumbMetrics: {

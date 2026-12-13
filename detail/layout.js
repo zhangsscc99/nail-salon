@@ -148,7 +148,7 @@ export function layout(box) {
   const midOff = tips[2][1] * scale;
   const minHy = handTop + 88 - midOff;
   const idealHy = (handTop + workBottom) / 2 - 216 * scale;
-  const maxHy = workBottom - Math.max(506 * scale, (tips[0][1] * scale) + 44);
+  const maxHy = workBottom - Math.max(506 * scale, (Math.max(...tips.map(t => t[1])) * scale) + 44);
   const y = Math.max(minHy, Math.min(idealHy, Math.max(minHy, maxHy)));
 
   const ty = tips.map(t => y + t[1] * scale);
@@ -156,16 +156,16 @@ export function layout(box) {
 
   const midBot = Math.max(
     handTop + 88,
-    Math.min(ty[4] - 88 - 0.5, ty[3] - 0.5, ty[2] + Math.max(2, Math.min(24, (ty[3] - ty[2]) * 0.45)))
+    Math.min(ty[0] - 88 - 0.5, ty[3] - 0.5, ty[1] - 0.5, ty[2] + Math.max(2, Math.min(24, (ty[3] - ty[2]) * 0.45)))
   );
   const midBox = { x: Math.max(handLeft, Math.min(handRight - 88, tx[2] - 44)), y: midBot - 88, w: 88, h: 88 };
   const band1Top = midBot;
   const band1Bot = band1Top + 88;
-  const idxBox = { x: Math.max(handLeft, Math.min(hx - 88, tx[1] - 44)), y: band1Top, w: 88, h: 88 };
-  const rngBox = { x: Math.min(handRight - 88, Math.max(hx, tx[3] - 44)), y: band1Top, w: 88, h: 88 };
-  const pnkBox = { x: Math.min(handRight - 88, Math.max(hx, tx[4] - 44)), y: Math.max(band1Bot, Math.min(workBottom - 88, ty[4] - 44)), w: 88, h: 88 };
-  const thmBox = { x: Math.max(handLeft, Math.min(hx - 88, tx[0] - 44)), y: Math.max(band1Bot, Math.min(workBottom - 88, ty[0] - 44)), w: 88, h: 88 };
-  const nails = [thmBox, idxBox, midBox, rngBox, pnkBox];
+  const rngBox = { x: Math.max(handLeft, Math.min(hx - 88, tx[1] - 44)), y: band1Top, w: 88, h: 88 };
+  const idxBox = { x: Math.min(handRight - 88, Math.max(hx, tx[3] - 44)), y: band1Top, w: 88, h: 88 };
+  const pnkBox = { x: Math.max(handLeft, Math.min(hx - 88, tx[0] - 44)), y: Math.max(band1Bot, Math.min(workBottom - 88, ty[0] - 44)), w: 88, h: 88 };
+  const thmBox = { x: Math.min(handRight - 88, Math.max(hx, tx[4] - 44)), y: Math.max(band1Bot, Math.min(workBottom - 88, ty[4] - 44)), w: 88, h: 88 };
+  const nails = [pnkBox, rngBox, midBox, idxBox, thmBox];
 
   return {
     x, hx, y, cy, scale, w, h, top, bottom, workTop, workBottom, handLeft, handRight,

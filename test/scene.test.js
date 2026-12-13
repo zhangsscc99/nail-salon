@@ -6,7 +6,7 @@ import { layout } from '../detail/layout.js';
 import { createScene as feed, feedLayout } from '../scenes/feed.js';
 import { createScene as detail } from '../scenes/detail.js';
 import { inside } from '../tap.js';
-import { tips, inks, gemSizes } from '../studio.js';
+import { tips, inks, gemSizes, silhouetteOpenPath } from '../studio.js';
 import { tools, ornaments, artStyles } from '../salon.js';
 
 const DETAIL_BOX = { left: 12, top: 108, right: 708, bottom: 1524 };
@@ -84,8 +84,30 @@ test('版式四区硬断言：右瓶左钻贴边 ≤8px、手中心偏移 ≤2%�
       assert.ok(tb.x >= safe.left - 1e-6 && tb.x + tb.w <= safe.right + 1e-6);
     }
 
-    // 五甲热区包裹实际甲心，且手心甲面不被左右栏遮挡
-    tips.forEach(([x, y], i) => {
+    // 五甲热区包裹实际甲心，且手部轮廓与甲面不被左右栏及工具栏遮挡
+    let minSx = Infinity, maxSx = -Infinity, minSy = Infinity, maxSy = -Infinity;
+    let cur = null;
+    silhouetteOpenPath({
+      beginPath() {},
+      moveTo(x, y) { cur = [x, y]; minSx = Math.min(minSx, x); maxSx = Math.max(maxSx, x); minSy = Math.min(minSy, y); maxSy = Math.max(maxSy, y); },
+      bezierCurveTo(x1, y1, x2, y2, x, y) {
+        const [x0, y0] = cur;
+        for (let k = 1; k <= 20; k++) {
+          const u = k / 20, v = 1 - u;
+          const px = v ** 3 * x0 + 3 * v * v * u * x1 + 3 * v * u * u * x2 + u ** 3 * x;
+          const py = v ** 3 * y0 + 3 * v * v * u * y1 + 3 * v * u * u * y2 + u ** 3 * y;
+          minSx = Math.min(minSx, px); maxSx = Math.max(maxSx, px);
+          minSy = Math.min(minSy, py); maxSy = Math.max(maxSy, py);
+        }
+        cur = [x, y];
+      },
+    });
+    assert.ok(b.hx + b.scale * minSx >= b.handLeft - 1e-6, '手模左侧不得遮挡左侧钻饰栏');
+    assert.ok(b.hx + b.scale * maxSx <= b.handRight + 1e-6, '手模右侧不得遮挡右侧甲油瓶栏');
+    assert.ok(b.y + b.scale * maxSy <= Math.min(...b.tools.map(t => t.y)) + 1e-6, '手模腕部不得遮挡底部工具栏');
+
+    tips.forEach(([x, y, a], i) => {
+      assert.equal(a, 0, '每片甲旋转角必须为 0（正面平铺）');
       const p = { x: b.hx + b.scale * x, y: b.y + b.scale * y };
       assert.ok(inside(p, b.nails[i]));
       assert.ok(p.x > b.handLeft && p.x < b.handRight, '甲面不得被左右侧栏遮挡');

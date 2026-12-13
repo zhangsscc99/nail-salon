@@ -163,33 +163,75 @@ test('双 DPR（1x/2x）视觉与版式断言、#FDEFF2 底色 ΔE、三档钻�
     assert.ok(report.metrics.fingerGapRatio > r2.fingerGapRatio, '指缝间隙应严格大于 1f93360');
     assert.ok(report.metrics.wristToPalm < r2.wristToPalm, '腕宽/掌宽应严格细于 1f93360');
 
+    // 验证左手手背朝外（拇指在右侧，与参考照同侧不镜像）且五片甲零旋转正面平铺
+    for (let i = 0; i < 5; i++) {
+      assert.equal(tips[i][2], 0, `第 ${i} 片甲旋转角应为 0（正面平铺无倾角）`);
+      if (i > 0) assert.ok(tips[i][0] > tips[i - 1][0], '五指应从左至右依次排布：小指→无名指→中指→食指→拇指');
+    }
+    assert.ok(tips[4][0] > 0 && tips[4][1] > tips[3][1], '拇指须位于照片同侧（右侧下方）、不镜像');
+
     const detail = (shape, raw = false) =>
       evaluate(`(${measureHandPixels})(${viewScale * 1.1}, '${shape}', ${raw})`);
     const initial = await detail('oval', true);
     const samples = [
-      ['首单本甲', initial], ['长杏仁甲 1.05×', report],
-      ['短椭圆', await detail('oval')], ['长杏仁', await detail('almond')], ['长棺材', await detail('coffin')],
+      ['首单本甲', initial, true],
+      ['长杏仁甲 1.05×', report, false],
+      ['短椭圆', await detail('oval'), false],
+      ['长杏仁', await detail('almond'), false],
+      ['长棺材', await detail('coffin'), false],
     ];
-    for (const [label, sample] of samples) {
-      const { shafts, pinkyToRing, thumbMetrics, thumbProfile, fingers } = sample;
-      const lengths = [thumbProfile.length, ...fingers.map(f => f.totalLen)];
-      t.diagnostic(`${label} 指长 ${lengths.join('/')} px，小指/无名指 ${pinkyToRing.toFixed(3)}`);
-      assert.ok(lengths.slice(0, 4).every(len => lengths[4] < len), label + ' 小指应为五指最短');
+    const fingerNames = ['小指', '无名指', '中指', '食指', '拇指'];
+    const detailBox = layout(FALLBACK_DETAIL);
+    for (const [label, sample, isRaw] of samples) {
+      const { shafts, nails: nailStats, bounds, pinkyToRing, thumbMetrics, thumbProfile, fingers } = sample;
+      const lengths = [...fingers.map(f => f.totalLen), thumbProfile.length];
+      t.diagnostic(`${label} 指长(小/无名/中/食/拇) ${lengths.map(v => v.toFixed(1)).join('/')} px，小指/无名指 ${pinkyToRing.toFixed(3)}`);
+      assert.ok(lengths.slice(1).every(len => lengths[0] < len), label + ' 小指应为五指最短');
       assert.ok(pinkyToRing >= 0.72 && pinkyToRing <= 0.80, label + ' 小指/无名指 ' + pinkyToRing);
-      assert.ok(shafts[0].proximal < 0 && shafts[0].distal < 0, label + ' 拇指应自然外展');
+
+      // 每根手指轴线与竖轴夹角 ≤ 2°（含近节、远节与整体轴）
       for (const [i, shaft] of shafts.entries()) {
-        const name = label + ['拇指', '食指', '中指', '无名指', '小指'][i];
-        const { proximal, distal, bend, drift, turns } = shaft;
-        t.diagnostic(`${name} 近/远节 ${proximal.toFixed(2)}°/${distal.toFixed(2)}°，夹角 ${bend.toFixed(2)}°，两侧转角 ${turns.map(v => v.toFixed(2)).join('/')}°`);
-        assert.ok(bend <= (i === 0 ? 10 : 8), name + ' 近远节夹角过大');
+        const name = label + fingerNames[i];
+        const { angle, proximal, distal, bend, drift, turns } = shaft;
+        t.diagnostic(`${name} 轴角=${angle.toFixed(2)}° 近/远节=${proximal.toFixed(2)}°/${distal.toFixed(2)}° 夹角=${bend.toFixed(2)}° 两侧转角=${turns.map(v => v.toFixed(2)).join('/')}°`);
+        assert.ok(Math.abs(angle) <= 2, `${name} 整指轴线偏离竖轴 ${angle.toFixed(2)}° > 2°`);
+        assert.ok(Math.abs(proximal) <= 2, `${name} 近节轴线偏离竖轴 ${proximal.toFixed(2)}° > 2°`);
+        assert.ok(Math.abs(distal) <= 2, `${name} 远节轴线偏离竖轴 ${distal.toFixed(2)}° > 2°`);
+        assert.ok(bend <= 4, name + ' 近远节夹角过大');
         assert.ok(drift <= 1.5, name + ' 中线偏离拟合轴 ' + drift + ' px');
         assert.ok(turns.every(v => v <= 12), name + ' 轮廓有折角');
       }
-      // 手模以竖直方向为掌轴，同时检查指身、指尖与实际绘制的甲轴。
-      const pinky = shafts[4];
-      for (const angle of [pinky.angle, pinky.proximal, pinky.distal, tips[4][2] * 180 / Math.PI]) {
-        assert.ok(Math.abs(angle) <= 6, label + ' 小指偏离掌轴 ' + angle + '°');
+
+      // 每片甲的甲轴与竖轴夹角 ≤ 2°、甲上下边缘与水平线夹角 ≤ 1°、五甲宽高比风格一致
+      for (const [i, ns] of nailStats.entries()) {
+        const name = label + fingerNames[i] + '甲';
+        t.diagnostic(`${name} 甲轴=${ns.axisDeg.toFixed(2)}° 上缘=${ns.topEdgeDeg.toFixed(2)}° 下缘=${ns.bottomEdgeDeg.toFixed(2)}° 宽高比=${ns.aspectWH.toFixed(3)}`);
+        assert.ok(Math.abs(ns.axisDeg) <= 2, `${name} 甲轴偏离竖轴 ${ns.axisDeg.toFixed(2)}° > 2°`);
+        assert.ok(Math.abs(ns.bottomEdgeDeg) <= 1, `${name} 甲下缘偏离水平 ${ns.bottomEdgeDeg.toFixed(2)}° > 1°`);
+        if (!isRaw) {
+          assert.ok(Math.abs(ns.topEdgeDeg) <= 1, `${name} 甲上缘偏离水平 ${ns.topEdgeDeg.toFixed(2)}° > 1°`);
+        }
       }
+      if (!isRaw) {
+        const avgAspect = nailStats.reduce((s, n) => s + n.aspectWH, 0) / nailStats.length;
+        for (const [i, ns] of nailStats.entries()) {
+          const relDiff = Math.abs(ns.aspectWH - avgAspect) / avgAspect;
+          assert.ok(relDiff <= 0.06, `${label}${fingerNames[i]}甲宽高比 ${ns.aspectWH} 偏离均值 ${avgAspect.toFixed(3)} 超过 6%`);
+        }
+      }
+
+      // 实测渲染手模外接框落在详情页中央走廊内，不遮左右栏、顶部条与工具栏
+      const handLeftPx = detailBox.hx + bounds.minX * detailBox.scale;
+      const handRightPx = detailBox.hx + bounds.maxX * detailBox.scale;
+      const handTopPx = detailBox.y + bounds.minY * detailBox.scale;
+      const handBotPx = detailBox.y + bounds.maxY * detailBox.scale;
+      const subBottom = detailBox.subbar.length ? detailBox.subbar[0].y + detailBox.subbar[0].h : detailBox.workTop;
+      const toolTop = Math.min(...detailBox.tools.map(tb => tb.y));
+      assert.ok(handLeftPx >= detailBox.handLeft, `${label} 手部左缘 ${handLeftPx.toFixed(1)} 遮挡左侧栏 ${detailBox.handLeft}`);
+      assert.ok(handRightPx <= detailBox.handRight, `${label} 手部右缘 ${handRightPx.toFixed(1)} 遮挡右侧栏 ${detailBox.handRight}`);
+      assert.ok(handTopPx >= subBottom, `${label} 手部顶缘 ${handTopPx.toFixed(1)} 遮挡上方栏 ${subBottom}`);
+      assert.ok(handBotPx <= detailBox.action.y && handBotPx <= toolTop, `${label} 手部底缘 ${handBotPx.toFixed(1)} 遮挡操作条/工具栏`);
+
       for (const [key, spec] of Object.entries(THUMB_PROPORTION_TARGETS)) {
         const actual = thumbMetrics[key];
         t.diagnostic(`${label} ${spec.label}=${actual.toFixed(3)} [${spec.min}, ${spec.max}]`);
