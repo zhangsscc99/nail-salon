@@ -8,6 +8,7 @@ import { feedLayout } from '../scenes/feed.js';
 import { levels, makeOrder, ornaments, artStyles } from '../salon.js';
 import { inks, gemSizes, tips, bottleCorePoint, bottleCheckPoint } from '../studio.js';
 import { measureFrame, measureGemRadii } from '../qa/visual.js';
+import { HAND_PROPORTION_TARGETS, measureHandPixels } from '../qa/hand-metrics.js';
 import { chrome } from '../qa/chrome.js';
 
 const FALLBACK_FEED = { left: 56, top: 196, right: 576, bottom: 1170 };
@@ -134,7 +135,26 @@ test('双 DPR（1x/2x）视觉与版式断言、#FDEFF2 底色 ΔE、三档钻�
     });
   }
 
-  // 回到 DPR=2 验证 Feed 截图与三档圆钻实测像素半径比例
+  // 竖屏 390×844 DPR=2 纤细美女手型五项比例硬断言（阈值来源详见 docs/HAND-PROPORTIONS.md）
+  await t.test('竖屏 390×844 DPR=2 纤细手型五项几何比例断言（±10% 容差）', async () => {
+    await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+    const url = origin + '/';
+    await send('Page.navigate', { url });
+    await waitFor(() => evaluate('location.href === ' + JSON.stringify(url) + ' && window.labels && labels.has("急速美甲室")'));
+    const viewScale = await evaluate('Math.min(document.querySelector("canvas").width / 720, document.querySelector("canvas").height / 1560)');
+    const report = await evaluate(`(${measureHandPixels})(${(viewScale * 1.05).toFixed(4)}, 'almond')`);
+    for (const [key, spec] of Object.entries(HAND_PROPORTION_TARGETS)) {
+      const actual = report.metrics[key];
+      const diffPct = ((actual - spec.target) / spec.target) * 100;
+      t.diagnostic(`${spec.label}(${key}): 实测=${actual} 目标=${spec.target} [${spec.min}, ${spec.max}] 偏差=${diffPct >= 0 ? '+' : ''}${diffPct.toFixed(1)}%（理由：${spec.reason}）`);
+      assert.ok(
+        actual >= spec.min && actual <= spec.max,
+        `${spec.label}(${key})=${actual} 超出基准 ${spec.target} ±10% [${spec.min}, ${spec.max}]；理由：${spec.reason}`,
+      );
+    }
+  });
+
+  // 回到 DPR=2 (360×780) 验证 Feed 截图与三档圆钻实测像素半径比例
   await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 2, mobile: true });
   await t.test('施华洛世奇圆钻大/中/小三档真实渲染像素半径比例 1.6:1.2:1 (±8%)', async () => {
     const radii = await evaluate('(' + measureGemRadii + ')()');
