@@ -1,251 +1,145 @@
-// 详情模块在 Feed 首屏上报后预加载，宿主切到详情时读取关卡并挂载场景。
-// 从 Feed 进来是同一个互动内容实例，接着用 Feed 的分数；从详情页冷启动时从开局玩起。按 container.md 的详情页规范：
-//   - 安全区里可以拖动：拖着光球收集能量点，点一下也能把光球挪过去
-//   - 场地在 app.box 里，box 外起手的触点不接（那里是宿主的返回、个人主页手势和右下角音乐开关）
-//   - 不放业务弹窗、Toast、Tips、底栏、Tab 栏；反馈直接画在画布里
+import { act, createGame, tick, tools, ornaments, accuracy, levels } from '../salon.js';
+import { singleTap, inside } from '../tap.js';
+import { background, label, rect, dot, hand, nail, jewel, inks, plum, cream, berry, star } from '../studio.js';
+import { layout } from '../detail/layout.js';
 
-function clamp(v, min, max) {
-  return Math.max(min, Math.min(max, v));
+const names = ['指甲剪', '磨甲片', '建构', '甲油胶', 'UV 灯'];
+const decor = { gem: '水钻', bow: '蝴蝶结', pearl: '珍珠' };
+const hints = {
+  clip: '点指甲剪修甲', file: '点磨甲片打磨', build: '点建构加长甲片',
+  gel: '点甲油胶准备上色', uv: '点 UV 灯烤干五甲',
+};
+
+function instruction(g) {
+  if (g.stage === 'paint') return g.selected === null ? '点右侧色板选色' : inks[g.selected][0] + ' · 点对应指甲上色';
+  if (g.stage === 'decorate') return g.selected === null ? '点左侧选择配饰' : decor[g.selected] + ' · 点对应指甲贴饰';
+  return hints[g.stage];
 }
 
-function roundRect(ctx, x, y, w, h, r) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
-  ctx.closePath();
-}
-
-let initialOrbs;
-
-export async function prepareScene() {
-  const response = await fetch('detail/assets/arena.json');
-  if (!response.ok) throw new Error('详情关卡数据读取失败');
-  ({ initialOrbs } = await response.json());
+function control(b, g, p) {
+  const ended = ['won', 'lost'].includes(g.stage);
+  if (inside(p, b.ticket)) return 'ticket';
+  if (inside(p, b.action)) {
+    if (ended) return g.stage === 'won' ? 'next' : 'retry';
+    if (g.stage === 'deliver' || g.stage === 'accept') return g.stage;
+  }
+  if (ended) return g.stage === 'won' && inside(p, b.retry) ? 'retry' : null;
+  for (const [kind, group] of [['tool', b.tools], ['color', b.colors], ['accessory', b.accessories], ['nail', b.nails]]) {
+    const index = group.findIndex(r => inside(p, r));
+    if (index >= 0) return kind + index;
+  }
 }
 
 export function createScene() {
-  let app = null;
-  let bgCache = null;
-  let arena = { x: 0, y: 0, w: 0, h: 0 };
-  const player = { x: 0, y: 0, r: 52 };
-  let orbs = [];
-  let effects = [];
-  let dragId = null; // 正在拖的手指
-  let combo = 0;
-  let comboTimer = 0;
-  let hint = '';
-
-  function layout() {
-    const box = app.box;
-    if (!box) return;
-    const header = Math.min(168, (box.bottom - box.top) * 0.2);
-    arena = { x: box.left, y: box.top + header, w: box.right - box.left, h: box.bottom - box.top - header };
-    player.r = Math.min(52, arena.w / 6, arena.h / 8);
-    player.x = clamp(player.x || arena.x + arena.w / 2, arena.x + player.r, arena.x + arena.w - player.r);
-    player.y = clamp(player.y || arena.y + arena.h / 2, arena.y + player.r, arena.y + arena.h - player.r);
-    orbs.forEach(function (o) {
-      o.x = clamp(o.x, arena.x + o.r, arena.x + arena.w - o.r);
-      o.y = clamp(o.y, arena.y + o.r, arena.y + arena.h - o.r);
-    });
+  let app, b, g, expanded = false, time = 0, feedback = '', slide = 0;
+  const tap = singleTap();
+  function resize() {
+    tap.cancel();
+    b = layout(app.box);
   }
-
-  function inArena(p) {
-    return p.x >= arena.x && p.x <= arena.x + arena.w && p.y >= arena.y && p.y <= arena.y + arena.h;
-  }
-
-  function spawnOrb() {
-    const bonus = Math.random() < 0.25;
-    const r = Math.min(bonus ? 38 : 34, arena.w / 8);
-    let x = 0;
-    let y = 0;
-    for (let attempt = 0; attempt < 6; attempt++) {
-      x = arena.x + r + Math.random() * Math.max(1, arena.w - 2 * r);
-      y = arena.y + r + Math.random() * Math.max(1, arena.h - 2 * r);
-      if (Math.hypot(x - player.x, y - player.y) > player.r + r + 80) break; // 别刷在光球身上
+  function play(key) {
+    if (key === 'ticket') {
+      expanded = !expanded;
+      slide = 1;
+      return;
     }
-    orbs.push({ x: x, y: y, r: r, value: bonus ? 3 : 1, bonus: bonus, phase: Math.random() * Math.PI * 2 });
-  }
-
-  function moveTo(p) {
-    player.x = clamp(p.x, arena.x + player.r, arena.x + arena.w - player.r);
-    player.y = clamp(p.y, arena.y + player.r, arena.y + arena.h - player.r);
-    for (let i = orbs.length - 1; i >= 0; i--) {
-      const o = orbs[i];
-      if (Math.hypot(player.x - o.x, player.y - o.y) > player.r + o.r) continue;
-      combo += 1;
-      comboTimer = 2.6;
-      const gain = o.value * (combo >= 5 ? 2 : 1);
-      app.store.addScore(gain);
-      hint = combo >= 2 ? '连击 x' + combo + '，+' + gain : '收集 +' + gain;
-      effects.push({ x: o.x, y: o.y, text: '+' + gain, color: o.bonus ? '#ffd166' : '#25f4ee', t: 0 });
-      if (effects.length > 24) effects.splice(0, effects.length - 24);
-      orbs.splice(i, 1);
-      spawnOrb();
-      app.vibrate();
+    const i = Number(key.slice(-1));
+    const operation = key.slice(0, -1);
+    const prev = g.stage;
+    const ok = key.startsWith('tool') ? act(g, tools[i]) :
+      Number.isInteger(i) ? act(g, operation, operation === 'accessory' ? ornaments[i] : i) : act(g, key);
+    feedback = '';
+    if (!ok) {
+      if (prev === 'accept') expanded = true;
+      else feedback = '再看订单 · ' + instruction(g);
+      return;
     }
+    if (g.stage === 'accept') { expanded = false; slide = 0; }
+    if (g.stage !== prev) app.vibrate();
   }
-
   return {
-    mount(hostApp) {
-      app = hostApp;
-      bgCache = app.createLayerCache({ scope: 'scene' });
-      dragId = null;
-      combo = 0;
-      comboTimer = 0;
-      effects = [];
-      player.x = 0;
-      player.y = 0;
-      layout();
-      orbs = [];
-      if (app.box) for (let i = 0; i < initialOrbs; i++) spawnOrb();
-      hint = app.store.score > 0 ? '接着 Feed 的 ' + app.store.score + ' 分，拖动光球收集能量' : '拖动光球收集能量，点一下也能挪过去';
+    mount(host) {
+      app = host;
+      g = app.store.game ??= createGame(0, app.store.tint);
+      resize();
     },
-
-    // 切走时清掉进行中的触点与离屏静态层缓存
-    unmount() {
-      dragId = null;
-      bgCache?.dispose();
-      bgCache = null;
-      app = null;
-    },
-
-    onLayout() {
-      dragId = null;
-      layout();
-      bgCache?.invalidate();
-      if (app.box && orbs.length === 0) for (let i = 0; i < initialOrbs; i++) spawnOrb();
-    },
-
+    unmount() { tap.cancel(); app = null; },
+    cancelPress: tap.cancel, onLayout: resize,
     update(dt) {
-      if (comboTimer > 0) {
-        comboTimer -= dt;
-        if (comboTimer <= 0) combo = 0;
-      }
-      for (const o of orbs) o.phase += dt * 3;
-      for (let i = effects.length - 1; i >= 0; i--) {
-        effects[i].t += dt;
-        effects[i].y -= dt * 70;
-        if (effects[i].t >= 0.6) effects.splice(i, 1);
-      }
+      if (!b) return false;
+      time += dt;
+      slide = Math.min(1, slide + dt * 1.6);
+      tick(g, dt);
     },
-
     onPointer(type, p, e) {
-      if (!app || !app.box) return;
-      if (type === 'pointerdown') {
-        if (inArena(p)) {
-          // 场内新按下直接接管 dragId，防止宿主手势截断丢 pointercancel 后锁死拖动。
-          dragId = e.pointerId;
-          moveTo(p);
+      if (!b) return;
+      const key = control(b, g, p);
+      if (tap.handle(type, p, e, key)) { play(key); app.invalidate(); }
+    },
+    render(c) {
+      background(c, app);
+      if (!b) return;
+      const { x, top, ticket: r, w, action } = b;
+      const { stage, level, completed } = g;
+      const won = stage === 'won', ended = won || stage === 'lost';
+      const text = (str, cx, cy, size, width, color, bold) => label(c, app.font, str, cx, cy, size, width, color, bold);
+      const remain = Math.ceil(level.timeLimit - g.elapsed);
+      const done = g.nails.filter(n => n.cured).length;
+      text('第 ' + (g.index + 1) + ' 关', x - w * 0.355, top + 35, 34, w * 0.26, plum, true);
+      text(Math.floor(remain / 60) + ':' + String(remain % 60).padStart(2, '0'), x, top + 35, 45, w * 0.27, remain < 15 ? '#be1445' : plum, true);
+      text('交付 ' + completed + '/' + level.targetOrders, x + w * 0.335, top + 35, 30, w * 0.32, plum, true);
+      const ratio = (g.nails.reduce((sum, n) => sum + n.prep + (n.color !== null) + !!n.accessory + n.cured, 0)) /
+        (25 + g.order.filter(n => n.accessory).length);
+      rect(c, r.x, top + 64, w, 7, 4, '#ffffff91');
+      if (ratio) rect(c, r.x, top + 64, w * ratio, 7, 4, berry);
+      c.save();
+      const zoom = 1 - 0.75 * (1 - slide) ** 3;
+      c.translate((r.x + w) * (1 - zoom), (r.y + r.h / 2) * (1 - zoom));
+      c.scale(zoom, zoom);
+      const height = expanded ? r.h : r.h - 34;
+      rect(c, r.x, r.y, w, height, 32, cream);
+      text('订单 ' + Math.min(completed + 1, level.targetOrders) + '    ·    ' + (expanded ? '点此收起' : '点开看细节'), x, r.y + 26, 28, w - 30, berry, true);
+      g.order.forEach((goal, i) => {
+        const cx = x + (i - 2) * w / 5;
+        nail(c, goal, cx, r.y + 81, 0, Math.min(1.36, (r.h - 105) / 60));
+        if (expanded) {
+          text(['拇指','食指','中指','无名指','小指'][i], cx, r.y + r.h - 49, 28, w / 5 - 6);
+          text(inks[goal.color][0] + (decor[goal.accessory] || ''), cx, r.y + r.h - 18, 28, w / 5 - 6, berry);
         }
+      });
+      c.restore();
+      if (!expanded) text('学徒在做另一只', x, r.y + r.h - 14, 28, w);
+      hand(c, x, b.y, b.scale, g.nails);
+      const button = (box, str) => {
+        rect(c, box.x, box.y, box.w, box.h, box.h / 2, berry);
+        text(str, x, box.y + box.h / 2, 36, box.w - 30, cream, true);
+      };
+      if (ended) {
+        const ty = b.cy + 62;
+        text(won ? '本关完成' : '时间到', x, ty, 46, w - 32, plum, true);
+        for (let i = 0; i < 3; i++) star(c, x + (i - 1) * 75, ty + 74, 35, i < g.rating ? '#ffb323' : '#c88784', 5);
+        text('用时 ' + Math.ceil(g.elapsed) + ' 秒   准确度 ' + Math.round(accuracy(g) * 100) + '%', x, action.y - 33, 30, w);
+        button(action, won ? (g.index + 1 === levels.length ? '全通关 · 从头开始' : '下一关') : '再试一次');
+        if (won) button(b.retry, '重玩本关');
         return;
       }
-      if (e.pointerId !== dragId) return;
-      if (type === 'pointermove') moveTo(p);
-      else dragId = null; // pointerup、pointercancel
-    },
-
-    render(ctx) {
-      if (!app) return;
-      // 静态背景与场地边框缓存在离屏画布，每帧通过 drawImage 直接恢复，避免拖动时重复绘制背景色带与圆角描边。
-      const cw = app.canvas.width;
-      const ch = app.canvas.height;
-      const logicalW = Math.max(1, window.innerWidth || Math.round(cw / app.dpr));
-      const logicalH = Math.max(1, window.innerHeight || Math.round(ch / app.dpr));
-      if (bgCache) {
-        bgCache.resize(logicalW, logicalH, app.dpr);
-        if (bgCache.dirty) {
-          bgCache.render(ctx, function (bctx) {
-            const bw = bgCache.canvas.width;
-            const bh = bgCache.canvas.height;
-            bctx.setTransform(1, 0, 0, 1, 0, 0);
-            bctx.fillStyle = '#0f172a';
-            bctx.fillRect(0, 0, bw, bh);
-            bctx.fillStyle = '#13203b';
-            bctx.fillRect(0, bh * 0.42, bw, bh * 0.58);
-            bctx.fillStyle = '#162544';
-            bctx.fillRect(0, bh * 0.72, bw, bh * 0.28);
-            if (app.box) {
-              app.applyDesignTransform(bctx);
-              bctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
-              roundRect(bctx, arena.x, arena.y, arena.w, arena.h, 28);
-              bctx.fill();
-              bctx.strokeStyle = 'rgba(37, 244, 238, 0.28)';
-              bctx.lineWidth = 3;
-              bctx.stroke();
-            }
-          }, null, null);
-        } else {
-          bgCache.restore(ctx, null);
-        }
-      } else {
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
-        ctx.fillStyle = '#0f172a';
-        ctx.fillRect(0, 0, cw, ch);
-        ctx.fillStyle = '#13203b';
-        ctx.fillRect(0, ch * 0.42, cw, ch * 0.58);
-        ctx.fillStyle = '#162544';
-        ctx.fillRect(0, ch * 0.72, cw, ch * 0.28);
-      }
-      if (!app.box) return;
-
-      const box = app.box;
-      const font = app.font;
-      const cx = (box.left + box.right) / 2;
-      const width = box.right - box.left;
-      const header = arena.y - box.top;
-      app.applyDesignTransform(ctx);
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-
-      ctx.fillStyle = '#ffffff';
-      ctx.font = Math.min(46, header * 0.3) + 'px ' + font;
-      ctx.fillText('得分 ' + app.store.score + '   最高 ' + app.store.best, cx, box.top + header * 0.35, width);
-      ctx.fillStyle = 'rgba(255,255,255,0.72)';
-      ctx.font = Math.min(26, header * 0.18) + 'px ' + font;
-      ctx.fillText(hint, cx, box.top + header * 0.72, width);
-
-      if (!bgCache) {
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
-        roundRect(ctx, arena.x, arena.y, arena.w, arena.h, 28);
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(37, 244, 238, 0.28)';
-        ctx.lineWidth = 3;
-        ctx.stroke();
-      }
-
-      for (const o of orbs) {
-        const bob = Math.sin(o.phase) * 4;
-        ctx.fillStyle = o.bonus ? '#ffd166' : '#fe2c55';
-        ctx.beginPath();
-        ctx.arc(o.x, o.y + bob, o.r, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = o.bonus ? '#1b1b1b' : '#ffffff';
-        ctx.font = o.r * 0.75 + 'px ' + font;
-        ctx.fillText('+' + o.value, o.x, o.y + bob);
-      }
-
-      ctx.fillStyle = dragId !== null ? 'rgba(37, 244, 238, 0.32)' : 'rgba(37, 244, 238, 0.18)';
-      ctx.beginPath();
-      ctx.arc(player.x, player.y, player.r + 14, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#25f4ee';
-      ctx.beginPath();
-      ctx.arc(player.x, player.y, player.r, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#0f172a';
-      ctx.font = player.r * 0.6 + 'px ' + font;
-      ctx.fillText(combo >= 2 ? 'x' + combo : '拖我', player.x, player.y);
-
-      for (const ef of effects) {
-        ctx.globalAlpha = Math.max(0, 1 - ef.t / 0.6);
-        ctx.fillStyle = ef.color;
-        ctx.font = '34px ' + font;
-        ctx.fillText(ef.text, ef.x, ef.y);
-      }
-      ctx.globalAlpha = 1;
+      b.colors.forEach((box, i) => {
+        const cx = box.x + 44, cy = box.y + 44;
+        dot(c, cx, cy, 43, stage === 'paint' && g.selected === i ? plum : cream);
+        dot(c, cx, cy, 34, inks[i][1]);
+      });
+      b.accessories.forEach((box, i) => {
+        dot(c, box.x + 44, box.y + 44, 42, g.selected === ornaments[i] ? plum : cream);
+        jewel(c, ornaments[i], box.x + 44, box.y + 44, 1.8);
+      });
+      b.tools.forEach((box, i) => {
+        const active = stage === tools[i];
+        rect(c, box.x + 3, box.y, box.w - 6, box.h, 26, active ? plum : cream);
+        text(names[i], box.x + box.w / 2, box.y + 87, 28, box.w - 9, active ? cream : plum, true);
+      });
+      if (stage === 'accept') button(action, '接单');
+      else if (stage === 'deliver') button(action, '交付  ' + done + '/5');
+      else text(feedback || instruction(g), x, action.y + 46, 33, w - 10, feedback ? berry : plum, true);
     },
   };
 }

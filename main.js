@@ -1,14 +1,14 @@
 /// <reference path="./.dy/dy.d.ts" />
 // 急速美甲室：按互动内容容器规范（container.md）做的双场景 Canvas 2D 参考模板：
-//   - Feed 页（scenes/feed.js）和详情页（scenes/detail.js）是同一个互动内容实例，共用画布和计分
-//   - Feed 首屏上报后预加载详情分包，切到详情才读取关卡并挂载
+//   - Feed 页（scenes/feed.js）和详情页（scenes/detail.js）是同一个互动内容实例，共用画布和试色
+//   - Feed 首屏上报后预加载详情分包，切到详情才挂载
 //   - 生命周期只用 dy.onLifecycleChange：注册时同步拿到当前场景，之后切页、切后台、回前台都走它；还没收到场景（null）时按 Feed 处理
-//   - 布局按 dy.getSafeArea() 的快照：在 safeArea 里、避开 avoidAreas；dy.onSafeAreaChange 到了就重排。没有快照时用保守留边
+//   - 布局按 dy.getSafeArea() 的快照：在 safeArea 里、避开 avoidAreas；dy.watchSafeArea 到了就重排。没有快照时用保守留边
 //   - 同步初始化时先拿 dy.deferFeedReady() 的 ready，首个场景画出来、点按接好后调用它，标记 SDK 首屏就绪
 //   - 此模板使用宿主的详情跳转按钮，布局为它留出位置
 // 通过全局 dy 使用已接入的能力（接口见 .dy/dy.d.ts）；文字绘制在画布上，中文字体随包提供（fonts/）。
 
-import { createBestScore } from './cloud-progress.js';
+
 import { createLayerCache } from './layer-cache.js';
 import { pointerToCanvasUV } from './pointer-coordinates.js';
 import { createScene as createFeedScene } from './scenes/feed.js';
@@ -98,16 +98,7 @@ function layoutBox() {
 }
 
 // ---------------- 共享状态（Feed 和详情页共用） ----------------
-const highScore = createBestScore(invalidate);
-const store = {
-  score: 0,
-  get best() { return highScore.best; },
-  recordBest: highScore.record,
-  addScore(delta) {
-    this.score += delta;
-    this.recordBest(this.score);
-  },
-};
+const store = { tint: 0, game: null };
 
 let lastVibrateAt = 0;
 
@@ -194,7 +185,6 @@ function markReady() {
   readyCalled = true;
   ready();
   setTimeout(function () {
-    void highScore.start();
     prefetchDetailIfFeed();
     loadFont().catch(function (err) { console.warn('[font] 中文字体加载失败', err); });
   }, 0);
@@ -254,7 +244,7 @@ function relayout(sizeChanged) {
 
 function resize() {
   const sizeChanged = applyCanvasSize();
-  snapshot = dy.getSafeArea();
+  snapshot = dy.refreshSafeArea();
   relayout(sizeChanged);
 }
 
@@ -276,7 +266,7 @@ function resize() {
   });
 });
 window.addEventListener('resize', resize);
-dy.onSafeAreaChange(function (next) {
+dy.watchSafeArea(function (next) {
   snapshot = next;
   relayout(applyCanvasSize());
 });
@@ -290,7 +280,7 @@ function invalidate() {
 function frame(now) {
   frameId = null;
   if (paused) return;
-  const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
+  const dt = Math.max(0, (now - last) / 1000);
   last = now;
   // update 返回 false 时场景已静止，等下一次输入或状态变化再画。
   const animating = active?.update && active.update(dt) !== false;
@@ -323,7 +313,7 @@ dy.onLifecycleChange(function (state) {
     frameId = null;
     return;
   }
-  if (state.type === 'show') void highScore.start();
+  if (state.type === 'show' || state.type === 'scene') resize();
   switchScene(state.scene ?? 'feed');
   if (readyCalled && state.type === 'show') setTimeout(prefetchDetailIfFeed, 0);
   invalidate();
