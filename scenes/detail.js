@@ -341,8 +341,8 @@ export function createScene() {
       if (!expanded) text('学徒在做另一只 · ' + level.name, x, r.y + r.h - 14, 24, w - 24, ink);
       c.restore();
 
-      // 中央手模（严格居中，甲形随关升级）
-      mat(c, b.hx, b.y + 230 * b.scaleY, Math.min(292 * b.scale, b.handRight - b.handLeft - 8), 540 * b.scaleY, time);
+      // 中央手模（等比居中，甲形随关升级）
+      mat(c, b.hx, b.y + 211 * b.scaleY, Math.min(342 * b.scale, b.handRight - b.handLeft - 8), 580 * b.scaleY, time);
       c.save();
       if (ended) c.globalAlpha = 0.24;
       hand(c, b.hx, b.y, b.scale, g.nails, level.shape, b.scaleY);

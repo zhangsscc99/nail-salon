@@ -25,7 +25,7 @@ export function feedLayout(box) {
   const handTop = box.top + 178;
   const handBot = box.bottom - rowH * 2 - 14;
   const scale = Math.min(w / 425, (handBot - handTop) / 590);
-  const y = (handTop + handBot) / 2 - 216 * scale;
+  const y = (handTop + handBot) / 2 - 211 * scale;
   return { x, y, scale, swatches };
 }
 
@@ -66,7 +66,7 @@ export function createScene() {
       ];
       label(c, app.font, app.title, x, top + 60, 68, w, theme.rose, true);
       label(c, app.font, '点色板试色 · ' + inks[tint][0], x, top + 132, 32, w);
-      mat(c, x, y + 216 * scale, 348 * scale, 596 * scale, time);
+      mat(c, x, y + 211 * scale, 348 * scale, 596 * scale, time);
       hand(c, x, y, scale, nails, 'almond');
       swatches.forEach((r, i) => bottle(c, r, i, tint === i, time));
     },

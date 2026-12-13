@@ -33,18 +33,19 @@ export const gemSizeRadii = { S: 6.5, M: 7.8, L: 10.4 };
 
 // 保留订单的形状键，建构甲统一用正视杏仁轮廓，按关卡改变延长量。
 export const nailShapes = {
-  oval:   { name: '长杏仁', w: 32, h: 84, bottom: 37 },
-  almond: { name: '长杏仁', w: 32, h: 91, bottom: 37 },
-  coffin: { name: '超长杏仁', w: 32, h: 98, bottom: 37 },
+  oval:   { name: '长杏仁', w: 26, h: 68, bottom: 27 },
+  almond: { name: '长杏仁', w: 26, h: 74, bottom: 27 },
+  coffin: { name: '超长杏仁', w: 26, h: 80, bottom: 27 },
 };
 
 // 左手手背，从小指到拇指。锚点位于指腹圆头的起点，甲根始终贴合手指。
-export const tips = [[-125, 154, 0], [-60, 56, 0], [0, 20, 0], [60, 62, 0], [123, 239, 0]];
-export const nailScales = [0.81, 0.94, 1, 0.98, 0.92];
-const webs = [284, 251, 255, 335];
-const joints = [70, 107, 128, 104, 54];
-const radii = [18.8, 20.75, 24.2, 23, 23.2];
-const bases = [22, 24, 25, 24, 26];
+export const tips = [[-122, 115, 0], [-62, 23, 0], [0, -9, 0], [60, 29, 0], [122, 212, 0]];
+export const nailScales = [1.00, 1.16, 1.23, 1.19, 1.24];
+const webs = [250, 229, 233, 311];
+const joints = [72, 115, 128, 110, 56];
+const radii = [20, 23.8, 26, 25.5, 26];
+const pads = [19, 21.5, 22.8, 22, 23.5];
+const roots = [24, 28, 29, 27, 29];
 
 // 淡樱 Pale Sakura #FDEFF2 浅粉白视觉体系（docs/refs/pale-sakura-FDEFF2.jpg）
 export const theme = {
@@ -274,11 +275,11 @@ export function jewel(c, spec, x, y, k = 1) {
 }
 
 // 杏仁尖端与甲根均水平相切，两侧平顺收束。剪后短甲保留较圆的前缘。
-function nailPath(c, shape, w, top, bottom, fullness = 0.54) {
+function nailPath(c, shape, w, top, bottom, fullness = 0.42) {
   const hw = w / 2;
   const h = bottom - top;
   const short = shape === 'oval';
-  const shoulder = top + h * (short ? 0.37 : 0.57);
+  const shoulder = top + h * (short ? 0.37 : 0.61);
   const crown = hw * (short ? 0.78 : fullness);
   c.beginPath();
   c.moveTo(0, top);
@@ -478,9 +479,9 @@ export function nail(c, n, x, y, angle, scale, shapeName = 'almond') {
   // 初始长度仍来自原始档案。用轻微饱满度差表现待修的弧边，保留两剪的中间态。
   if (isNatural && n.prep === 0) {
     const remaining = n.trimNeed > 1 && n.trimDone > 0 ? 0.52 : 1;
-    const h = 60 + (18 + 18 * ((n.rawLength ?? 1) - 0.84)) * remaining;
+    const h = 41 + (11 + 15 * ((n.rawLength ?? 1) - 0.84)) * remaining;
     const top = bottom - h;
-    const fullness = 0.55 + (n.rawSkew || 0) * 0.32 * remaining;
+    const fullness = 0.49 + (n.rawSkew || 0) * 0.32 * remaining;
     nailPath(c, 'almond', w, top, bottom, fullness);
     const bed = c.createLinearGradient(0, top, 0, bottom);
     bed.addColorStop(0, '#fff9f1');
@@ -489,7 +490,7 @@ export function nail(c, n, x, y, angle, scale, shapeName = 'almond') {
     bed.addColorStop(1, '#df9095');
     c.fillStyle = bed;
     c.fill();
-    stroke(c, '#b76e76', 0.85);
+    stroke(c, '#bb7379', 0.66);
     c.fillStyle = gradient(c, -w / 2, 0, w / 2, 0,
       ['#b5636940', '#ffffff53', '#fff6f022', '#fffaf52b', '#ac555c42']);
     c.fill();
@@ -499,7 +500,7 @@ export function nail(c, n, x, y, angle, scale, shapeName = 'almond') {
     c.lineCap = 'round';
     stroke(c, '#ffffffce', 1.8);
     dot(c, -3, top + h * 0.13, 1, '#fff');
-    arcLine(c, 0, bottom - 6, 7, -5, '#fff5ee40', 2.7);
+    arcLine(c, 0, bottom - 5, 7, -4, '#fff5ee40', 2);
     arcLine(c, 0, bottom - 3, 6, 2, '#fff8f58c', 0.9);
     dot(c, 7, bottom - 16, 0.9, '#fff5eb');
     c.restore();
@@ -508,10 +509,10 @@ export function nail(c, n, x, y, angle, scale, shapeName = 'almond') {
 
   // 2. 已修剪未打磨（prep === 1）或已打磨平整/已涂黏合甲油胶（prep === 2）的本甲
   if (isNatural) {
-    const h = n.overClipped ? 35 : 42;
+    const h = n.overClipped ? 35 : 41;
     const top = bottom - h;
-    nailPath(c, 'oval', w + 2, top + 1.5, bottom + 1.8);
-    c.fillStyle = '#dba0ab';
+    nailPath(c, 'oval', w + 1.4, top + 1, bottom + 1.1);
+    c.fillStyle = gradient(c, 0, top, 0, bottom, ['#a35b5400', '#a35b5442']);
     c.fill();
 
     const natInk = n.prep === 2
@@ -520,7 +521,7 @@ export function nail(c, n, x, y, angle, scale, shapeName = 'almond') {
     nailPath(c, 'oval', w, top, bottom);
     c.fillStyle = gradient(c, -w / 2, 0, w / 2, 0, [natInk[3], natInk[2], natInk[1], natInk[1], natInk[3]]);
     c.fill();
-    stroke(c, n.prep === 1 ? '#b97884' : '#fff4ee', 1.4);
+    stroke(c, n.prep === 1 ? '#b97884' : '#fff4ee', 0.85);
 
     if (n.prep === 1) {
       // 刚剪完是哑光短甲，打磨后提亮。
@@ -528,8 +529,11 @@ export function nail(c, n, x, y, angle, scale, shapeName = 'almond') {
     } else if (n.gel) {
       // 已涂甲油胶黏合剂：通透晶亮湿胶光膜，等待贴合建构甲片
       nailPath(c, 'oval', w - 3, top + 2, bottom - 2);
-      c.fillStyle = 'rgba(255, 245, 250, 0.45)';
+      c.save();
+      c.globalAlpha *= 0.45;
+      c.fillStyle = '#fff5fa';
       c.fill();
+      c.restore();
       c.beginPath();
       c.moveTo(-w * 0.22, top + h * 0.18);
       c.quadraticCurveTo(-w * 0.28, top + h * 0.48, -w * 0.18, top + h * 0.72);
@@ -548,15 +552,17 @@ export function nail(c, n, x, y, angle, scale, shapeName = 'almond') {
   const top = bottom - h;
 
   // 柔和甲缘阴影
-  nailPath(c, 'almond', w + 2.4, top + 1.5, bottom + 1.8);
-  c.fillStyle = '#dba0ab';
+  nailPath(c, 'almond', w + 1.4, top + 1, bottom + 1.1);
+  c.fillStyle = gradient(c, 0, top, 0, bottom, ['#a35b5400', '#a35b5442']);
   c.fill();
 
   // 甲面主体底色
   nailPath(c, 'almond', w, top, bottom);
   c.fillStyle = gradient(c, -w / 2, 0, w / 2, 0, [ink[3], ink[2], ink[1], ink[1], ink[3]]);
   c.fill();
-  stroke(c, n.color == null ? '#c7888b' : '#fff6ee', 0.9);
+  stroke(c, n.color == null ? '#c7888b' : '#fff6ee', 0.65);
+  c.fillStyle = gradient(c, 0, top, 0, bottom, ['#fffdf738', '#fffcf500', '#772f401d']);
+  c.fill();
 
   // 细闪甲油微粒
   if (ink[4]) {
@@ -582,11 +588,12 @@ export function nail(c, n, x, y, angle, scale, shapeName = 'almond') {
   // 纵向弧形玻璃高光带
   c.save();
   c.beginPath();
-  c.moveTo(-w * 0.23, top + h * 0.16);
-  c.quadraticCurveTo(-w * 0.31, top + h * 0.46, -w * 0.21, top + h * 0.68);
+  c.moveTo(-w * 0.13, top + h * 0.15);
+  c.quadraticCurveTo(-w * 0.28, top + h * 0.34, -w * 0.24, top + h * 0.62);
   c.lineCap = 'round';
-  stroke(c, '#fff7f3', 2.8);
-  dot(c, -w * 0.14, top + h * 0.11, 1.9, '#ffffff');
+  stroke(c, gradient(c, 0, top, 0, bottom, ['#fff9f888', '#fffefa', '#fff8f400', '#fff8f400']), 1.6);
+  dot(c, -w * 0.10, top + h * 0.1, 1.2, '#ffffff');
+  arcLine(c, 0, bottom - 4, 6, 2, '#fff5ef5e', 0.8);
   c.restore();
 
   // 未烘干水润提示光晕（提醒需照 UV 灯）
@@ -623,42 +630,45 @@ function softBlush(c, x, y, r, color = '244,174,178', alpha = 0.22) {
 
 // 右侧腕缘到拇指根。两段为同一三次曲线的等分，接点曲率连续。
 export function thumbBasePath(c) {
-  c.moveTo(82, 496);
-  c.bezierCurveTo(82, 468, 98.75, 449, 115.5, 424);
-  c.bezierCurveTo(132.25, 399, 149, 368, 149, 324);
+  c.moveTo(70, 496);
+  c.bezierCurveTo(70, 468.5, 90.25, 445.25, 110.5, 417.875);
+  c.bezierCurveTo(130.75, 390.5, 151, 359, 151, 315);
 }
 
-// 指蹼的圆弧与相邻两侧相切，半径由两指根之间的实际空隙决定。
+// 每条缝在指根处收窄成圆弧，两个端点分别与相邻指侧竖直相切。
+function webRadius(i) {
+  return (tips[i + 1][0] - roots[i + 1] - tips[i][0] - roots[i]) / 2;
+}
+
 export function silhouetteOpenPath(c) {
   c.beginPath();
   thumbBasePath(c);
-  const gap = i => (tips[i + 1][0] - bases[i + 1] - tips[i][0] - bases[i]) / 2;
   for (let i = 4; i >= 0; i--) {
     const [x, y] = tips[i];
-    const r = radii[i], base = bases[i];
-    const right = i === 4 ? 324 : webs[i] - gap(i);
-    const left = i === 0 ? webs[0] : webs[i - 1] - gap(i - 1);
+    const r = radii[i], tip = pads[i], base = roots[i];
+    const right = i === 4 ? 315 : webs[i] - webRadius(i);
+    const left = i === 0 ? webs[0] : webs[i - 1] - webRadius(i - 1);
     const joint = y + joints[i];
-    const tip = r - 1.4;
-    const dip = y + joints[i] * 0.45;
-    c.bezierCurveTo(x + base, right - 16, x + r, joint + 16, x + r, joint);
-    c.bezierCurveTo(x + r, joint - 16, x + tip, dip + 14, x + tip, dip);
-    c.bezierCurveTo(x + tip, dip - 12, x + tip, y + 10, x + tip, y);
+    // 近节、关节、末节分别定宽。两侧沿同一条竖轴，蹼高可以不同。
+    const waist = joint - joints[i] * 0.27;
+    const neck = r - (i === 4 ? 1 : 1.6);
+    c.bezierCurveTo(x + base, right - 17, x + r, joint + 18, x + r, joint);
+    c.bezierCurveTo(x + r, joint - 11, x + neck, waist + 9, x + neck, waist);
+    c.bezierCurveTo(x + neck, waist - 16, x + tip, y + 17, x + tip, y);
     c.bezierCurveTo(x + tip, y - tip * 1.35, x - tip, y - tip * 1.35, x - tip, y);
-    c.bezierCurveTo(x - tip, y + 10, x - tip, dip - 12, x - tip, dip);
-    c.bezierCurveTo(x - tip, dip + 14, x - r, joint - 16, x - r, joint);
-    if (i === 0) {
-      c.bezierCurveTo(x - r, joint + 16, x - base, 250, x - base, 264);
-      c.bezierCurveTo(x - base, 282, -135, 295, -135, 321);
-    } else {
-      c.bezierCurveTo(x - r, joint + 16, x - base, left - 16, x - base, left);
-      const radius = gap(i - 1), mid = x - base - radius;
-      const d = radius * 0.552285;
-      c.bezierCurveTo(mid + radius, left + d, mid + d, left + radius, mid, left + radius);
-      c.bezierCurveTo(mid - d, left + radius, mid - radius, left + d, mid - radius, left);
+    c.bezierCurveTo(x - tip, y + 17, x - neck, waist - 16, x - neck, waist);
+    c.bezierCurveTo(x - neck, waist + 9, x - r, joint - 11, x - r, joint);
+    c.bezierCurveTo(x - r, joint + 18, x - base, left - 17, x - base, left);
+    if (i) {
+      const radius = webRadius(i - 1);
+      const mid = x - base - radius;
+      const k = radius * 0.552285;
+      c.bezierCurveTo(x - base, left + k, mid + k, left + radius, mid, left + radius);
+      c.bezierCurveTo(mid - k, left + radius, mid - radius, left + k, mid - radius, left);
     }
   }
-  c.bezierCurveTo(-135, 391, -99, 442, -99, 496);
+  c.bezierCurveTo(-146, 283, -130, 311, -130, 340);
+  c.bezierCurveTo(-130, 389, -102, 438, -102, 496);
 }
 
 function silhouette(c) {
@@ -683,53 +693,59 @@ function knuckles(c, i) {
   const joint = joints[i];
   c.save();
   c.translate(x, y);
-  // 侧光渐隐到掌背，保留指缘暖色的透光层。
+  // 偏左上方的窗光。两侧色温不一样，暗侧延续到掌骨。
   const mid = length / 2;
-  wash(c, -3, mid, r * 0.83, mid + 12, '255,247,232', 0.36);
-  wash(c, r - 5, mid, 5.5, mid + 4, '159,74,66', 0.27);
-  wash(c, 0, 24, r, 32, '205,84,90', 0.39);
-  wash(c, -1, 40, 11, 12, '255,232,216', 0.4);
+  wash(c, -5, mid, r * 0.81, mid + 15, '255,251,236', 0.57);
+  wash(c, r * 0.62, mid, r * 0.35, mid + 12, '146,72,63', 0.24);
+  wash(c, -r * 0.68, mid, r * 0.28, mid + 9, '185,92,78', 0.22);
+  wash(c, 0, 13, pads[i], 32, '188,70,78', 0.48);
+  wash(c, 4, 25, pads[i] * 0.78, 13, '158,62,64', 0.29);
+  wash(c, -3, 38, 15, 9, '255,245,230', 0.57);
   for (const j of (i === 4 ? [joint] : [joint * 0.45, joint])) {
-    wash(c, 1, j, r, 19, '193,101,96', 0.25);
-    wash(c, -3, j - 6, 10, 8, '255,245,232', 0.25);
-    arcLine(c, 1, j, r * 0.47, -2.4, '#a85b543d', 0.8);
-    arcLine(c, 0, j + 2, r * 0.32, -1, '#ae655031', 0.8);
-    arcLine(c, 1, j + 3, r * 0.36, -1.4, '#fff6e679', 0.9);
+    wash(c, 1, j, r, 22, '164,92,75', 0.22);
+    wash(c, -5, j - 6, 14, 10, '255,242,227', 0.32);
+    wash(c, 0, j + 11, 16, 10, '255,244,224', 0.4);
+    c.save();
+    c.translate(0, j);
+    c.rotate((i - 2) * 0.036);
+    arcLine(c, -2, -3, r * 0.38, -3, '#99534236', 0.75);
+    arcLine(c, 1, 0, r * 0.46, -1.4, '#89473536', 0.72);
+    arcLine(c, 2, 3, r * 0.34, 1.7, '#9b554930', 0.8);
+    arcLine(c, 1, 4, r * 0.3, 1.5, '#fff6e66a', 0.95);
+    c.restore();
   }
   if (i === 2) {
-    c.translate(0, length - 24);
-    c.scale(1.36, 1);
-    wash(c, 1, 2, 18, 9, '119,62,49', 0.38);
+    c.lineCap = 'butt';
+    c.scale(1.48, 1);
+    wash(c, 1, 199, 18, 9, '119,62,49', 0.38);
     const metal = gradient(c, -18, 0, 18, 0, ['#ae8683', '#fffdf3', '#726979', '#e7d4ce', '#fff', '#846c6c']);
-    arcLine(c, 0, 0, 18, 6, '#946860', 4.7);
-    arcLine(c, 0, 0, 18, 6, metal, 3.8);
-    arcLine(c, -6, 0, 6, 1.5, '#fff', 1);
-    star(c, -10, 1, 3.7, '#fff', 4);
+    arcLine(c, 0, 197, 18, 6, '#946860', 4.7);
+    arcLine(c, 0, 197, 18, 6, metal, 3.8);
+    arcLine(c, -6, 197, 6, 1.5, '#fff', 1);
+    star(c, -10, 198, 3.7, '#fff', 4);
   }
   c.restore();
 }
 
 function handBack(c) {
-  for (const [i, start, tilt] of [[0, 296, -0.34], [1, 283, -0.14], [2, 274, 0.06], [3, 284, 0.23]]) {
+  wash(c, -43, 344, 107, 126, '255,246,228', 0.35);
+  // 指缝的暗部在掌背上逐渐消失。肌腱从每个掌指关节向腕部会聚。
+  for (const [i, y, tilt] of [[0, 272, -0.41], [1, 262, -0.19], [2, 254, 0.09], [3, 263, 0.32]]) {
     const x = tips[i][0];
-    wash(c, x, start - 4, 17, 32, '196,90,85', 0.13);
-    wash(c, x - 2, start - 9, 14, 24, '255,246,226', 0.36);
-    const cx = x - 66 * Math.sin(tilt);
-    wash(c, cx + 9, start + 66, 11, 92, '159,84,79', 0.085, tilt);
-    wash(c, cx, start + 66, 12, 97, '255,251,231', 0.4, tilt);
+    const cx = x - 74 * Math.sin(tilt);
+    wash(c, x, y - 12, 25, 40, '188,101,81', 0.21);
+    wash(c, x - 4, y - 15, 18, 24, '255,248,228', 0.58);
+    wash(c, cx + 12, y + 70, 16, 108, '144,77,66', 0.17, tilt);
+    wash(c, cx, y + 70, 16, 107, '255,251,234', 0.52, tilt);
+    const edge = x + roots[i] + webRadius(i);
+    wash(c, edge, webs[i] + 6, 11, 24, '141,69,60', 0.21, tilt);
   }
-  // 虎口一深一浅两层沿拇指掌骨向下收束。
-  wash(c, 77, 355, 17, 38, '158,78,70', 0.15, 0.52);
-  c.beginPath();
-  c.moveTo(84.5, 329.5);
-  c.bezierCurveTo(84.5, 337, 94, 337, 96, 328);
-  c.bezierCurveTo(91, 349, 74, 360, 55, 381);
-  c.bezierCurveTo(71, 357, 82, 343, 84.5, 329.5);
-  c.fillStyle = gradient(c, 89, 334, 67, 365, ['#b264563d', '#c7776424', '#cb826600']);
-  c.fill();
-  wash(c, 94, 355, 11, 44, '255,230,214', 0.42, 0.54);
-  wash(c, 21, 406, 35, 76, '249,170,156', 0.21, 0.38);
-  wash(c, -16, 438, 26, 61, '255,242,226', 0.4);
+  // 虎口阴影沿拇指掌骨收尖。
+  wash(c, 64, 346, 19, 67, '131,62,50', 0.18, 0.59);
+  wash(c, 79, 325, 6, 32, '139,64,56', 0.33, 0.52);
+  wash(c, 99, 339, 25, 73, '255,246,226', 0.61, 0.49);
+  wash(c, 33, 388, 37, 72, '237,136,114', 0.21, 0.38);
+  wash(c, -21, 444, 43, 69, '255,242,226', 0.42);
 }
 
 export function hand(c, x, y, k, nails, shapeName = 'almond', scaleY = k) {
@@ -746,19 +762,18 @@ export function hand(c, x, y, k, nails, shapeName = 'almond', scaleY = k) {
   c.restore();
 
   silhouette(c);
-  c.fillStyle = gradient(c, -141, 0, 141, 0, ['#f4cec6', '#ffebe0', '#fff2ea', '#fff0e8', '#fff0e6', '#ffebe1', '#f4cdc6']);
+  c.fillStyle = gradient(c, -144, 0, 150, 0, ['#edbcae', '#f8d7c9', '#fbe0d2', '#fee4d9', '#faded1', '#f5cfbf', '#eab2a4']);
   c.fill();
   silhouetteOpenPath(c);
-  stroke(c, gradient(c, 0, 458, 0, 496, ['#c88478', '#c8847800']), 0.85);
+  stroke(c, gradient(c, 0, 458, 0, 496, ['#a6574c74', '#a6574c00']), 0.72);
 
   for (let i = 0; i < 5; i++) knuckles(c, i);
   handBack(c);
 
   // 极细玫瑰金细链手链（严密收在细手腕内侧，衬托细腕而不加宽）
   c.save();
-  c.translate(7, 0);
-  c.scale(1.58, 1);
   c.lineCap = 'round';
+  c.scale(1.5, 1);
   arcLine(c, -10, 465, 57, 12, '#b35e543b', 3);
   const gold = gradient(c, -67, 0, 47, 0, ['#b47860', '#f0c4a4', '#bf805c', '#f6ceae', '#ac6d53']);
   arcLine(c, -10, 464, 57, 12, gold, 2.2);

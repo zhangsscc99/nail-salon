@@ -142,23 +142,24 @@ export function layout(box) {
     handTop = workTop + subH + 6;
   }
 
-  // 8. 在原走廊内等比缩放手和甲片，窄屏也保持照片比例。
+  // 8. 只在原走廊内缩放手模。为最长甲尖（约 -75）、腕缘（496）及投影留边。
   const handAreaH = workBottom - handTop;
-  const scale = Math.min((handW - 8) / 308, (handAreaH - 12) / 550);
+  const scale = Math.min((handW - 8) / 310, (handAreaH - 12) / 584);
+  // 窄屏也等比缩放，避免横向挤瘦五指。
   const scaleY = scale;
   // 错层的 88×88 触控区。矮屏将中指和无名指并排，第二排从食指开始。
-  const compact = (tips[0][1] - tips[1][1]) * scaleY <= 90;
-  const y = Math.max(handTop + 88 - tips[1][1] * scaleY,
-    (handTop + workBottom) / 2 - 230 * scaleY);
+  const y = Math.max(handTop + 89 - tips[3][1] * scale,
+    (handTop + workBottom) / 2 - 211 * scale);
   const ty = tips.map(t => y + t[1] * scaleY);
   const tx = tips.map(t => hx + t[0] * scale);
+  const compact = ty[0] - ty[2] <= 90 || ty[2] < handTop + 88;
   const row = Math.max(handTop + 88, compact ? (ty[2] + ty[3]) / 2
     : Math.min((ty[2] + ty[1]) / 2, ty[0] - 89));
   const leftHit = i => Math.max(handLeft, Math.min(hx - 88, tx[i] - 44));
   const rightHit = i => Math.min(handRight - 88, Math.max(hx, tx[i] - 44));
   const nails = [
-    { x: leftHit(0), y: Math.max(compact ? ty[1] + 40 : row + 88, ty[0] - 44), w: 88, h: 88 },
-    { x: leftHit(1), y: compact ? ty[1] - 48 : row, w: 88, h: 88 },
+    { x: leftHit(0), y: Math.max(compact ? ty[1] + 30 : row + 88, ty[0] - 44), w: 88, h: 88 },
+    { x: leftHit(1), y: compact ? ty[1] - 58 : row, w: 88, h: 88 },
     { x: compact ? hx : hx - 44, y: row - 88, w: 88, h: 88 },
     { x: rightHit(3), y: row, w: 88, h: 88 },
     { x: rightHit(4), y: Math.max(row + 88, ty[4] - 44), w: 88, h: 88 },

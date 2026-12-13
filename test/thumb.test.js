@@ -26,7 +26,7 @@ test('拇指基部与掌缘的切线同向、曲率连续', () => {
 });
 
 // 直接按绘制顺序量整条开放路径，覆盖两侧、圆头、所有指蹼和两段掌缘。
-// 按每个手模单位一条弦取点，避免在蹼底或圆头用扫描行丢掉近水平轮廓。
+// 最窄的蹼底半径为 2，按 0.35 个手模单位一条弦取点，避免在蹼底或圆头用扫描行丢掉近水平轮廓。
 test('腕到腕的整条手部轮廓相邻弦转角 ≤12°，所有曲线接点同向相切', t => {
   let start, tangent, last, chord;
   let peak = 0, joinPeak = 0;
@@ -51,7 +51,7 @@ test('腕到腕的整条手部轮廓相邻弦转角 ≤12°，所有曲线接点
         const point = [0, 1].map(k => v ** 3 * start[k] + 3 * v * v * u * a[k] +
           3 * v * u * u * b[k] + u ** 3 * end[k]);
         const next = edge(last, point);
-        if (Math.hypot(...next) < 1) continue;
+        if (Math.hypot(...next) < 0.35) continue;
         if (chord) peak = Math.max(peak, turn(chord, next));
         chord = next;
         last = point;

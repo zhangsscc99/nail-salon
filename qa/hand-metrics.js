@@ -1,6 +1,6 @@
 // 在浏览器上下文中真实渲染 hand() 与 nail()（与竖屏 390×844 DPR2 实机像素缩放一致），
 // 通过皮肤层和含甲层分别量取指轴、两侧轮廓和比例。
-export async function measureHandPixels(scale = 1.0, shapeName = 'almond', prep = 3, level = 0, order = 0) {
+export async function measureHandPixels(scale = 1.0, shapeName = 'almond', prep = 3, level = 0, order = 0, trimDone = 0) {
   const { hand, nail, tips, nailScales } = await import('./studio.js');
   const W = Math.round(360 * scale);
   const H = Math.round(680 * scale);
@@ -14,7 +14,7 @@ export async function measureHandPixels(scale = 1.0, shapeName = 'almond', prep 
 
   const { makeRawProfile } = await import('./salon.js');
   const sampleNails = Array.from({ length: 5 }, (_, i) => prep < 3
-    ? { prep, shape: shapeName, ...makeRawProfile(level, order, i) }
+    ? { prep, trimDone, shape: shapeName, ...makeRawProfile(level, order, i) }
     : { prep: 3, color: 6, style: 'solid', shape: shapeName, cured: false, wet: false, accessory: null });
   hand(ctx, ox, oy, scale, sampleNails, shapeName);
   const data = ctx.getImageData(0, 0, W, H).data;
@@ -81,7 +81,9 @@ export async function measureHandPixels(scale = 1.0, shapeName = 'almond', prep 
       gapPx = Math.max(gapPx, b[0] - a[1] - 1);
     }
     const tipWidth = Math.min(tipWidths[i], tipWidths[i + 1]);
-    return { gapPx, tipWidth, ratio: gapPx / tipWidth };
+    const nearBase = web - Math.round(scale * 10);
+    const baseGap = spanAt(skin, nearBase, right.x)[0] - spanAt(skin, nearBase, left.x)[1] - 1;
+    return { gapPx, tipWidth, ratio: gapPx / tipWidth, baseRatio: baseGap / tipWidth };
   });
 
   // 独立渲染并量取五片甲的几何指标：像素面积、甲长、甲宽、宽高比、甲轴倾角、甲上/下缘水平倾角
@@ -270,7 +272,7 @@ export async function measureHandPixels(scale = 1.0, shapeName = 'almond', prep 
     const shaft = measureShaft(spans);
     const totalLen = web - tip;
     const skinLen = web - spans[0].y;
-    return { shaft, tip, web, x, flesh: spans[0].y, totalLen, aspect: totalLen / shaft.width, skinAspect: skinLen / shaft.width };
+    return { shaft, tip, web, x, flesh: spans[0].y, skinLen, padWidth: tipWidths[i], totalLen, aspect: totalLen / shaft.width, skinAspect: skinLen / shaft.width };
   });
   return {
     bounds: {

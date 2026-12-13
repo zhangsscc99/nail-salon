@@ -115,16 +115,17 @@ test('版式四区硬断言：右瓶左钻贴边 ≤8px、手中心偏移 ≤2%�
   }
 
   // 2. 全尺寸压力矩阵校验所有热区 ≥ 88×88、互不重叠、不出 safeArea
-  for (const width of [440, 520, 584, 670, 696, 720]) {
-    for (const height of [880, 916, 1050, 1250, 1306, 1416]) {
+  for (const width of [440, 520, 522, 584, 670, 696, 720]) {
+    for (const height of [880, 916, 970, 1050, 1250, 1306, 1416]) {
       const safe = { left: 0, top: 100, right: width, bottom: height + 100 };
       const b = layout(safe);
-      // 最长甲尖到腕底。宽度受限时也不能将手单独纵向拉长。
+      // 甲尖、中指到腕底、最外侧小指与拇指都在手区。窄屏不单独拉长纵轴。
       assert.equal(b.scaleY, b.scale);
-      assert.ok(b.y - 43 * b.scale >= b.handTop && b.y + 496 * b.scale <= b.workBottom);
-      assert.ok(b.hx - 148 * b.scale >= b.handLeft && b.hx + 150 * b.scale <= b.handRight);
-      assert.ok(308 * b.scale >= b.handRight - b.handLeft - 8 - 1e-6 ||
-        550 * b.scale >= b.workBottom - b.handTop - 12 - 1e-6, '在原走廊内等比放至可用宽或高');
+      assert.ok(b.y - 76 * b.scale >= b.handTop && b.y + 496 * b.scale <= b.workBottom);
+      assert.ok(b.hx - 147 * b.scale >= b.handLeft && b.hx + 152 * b.scale <= b.handRight);
+      const heightUse = 571 * b.scale / (b.workBottom - b.handTop);
+      const widthUse = 297 * b.scale / (b.handRight - b.handLeft);
+      assert.ok(Math.max(widthUse, heightUse) >= 0.89, '至少一边贴近手区边界');
       assert.equal(b.nails.length, 5);
       assert.equal(b.colors.length, inks.length);
       assert.equal(b.tools.length, 6);

@@ -90,4 +90,5 @@ const pickColor = tapBox('选目标色甲油瓶', b.colors[0], b.action, 0.01);
 
 save('scenes', [feedTap, ticketOpen, ticketFold, accept, wrongSkip, clipTool, clipNails[0], clipNails[1], clipNails[2], feedRet]);
 save('atelier', [accept, clipTool, ...clipNails, fileTool, fileNails[0], fileNails[1]]);
+save('hand', [feedTap, accept, clipTool, ...clipNails, fileTool, fileNails[0], fileNails[1], feedRet]);
 console.log(out);
