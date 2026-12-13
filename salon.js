@@ -20,7 +20,7 @@ export function stars(level, completed, elapsed, accuracy) {
   const speed = 1 - elapsed / level.timeLimit;
   const points = 40 * Math.min(1, completed / level.targetOrders) + 30 * speed + 30 * accuracy;
   if (points >= 82 && accuracy >= (level.mix === 5 ? 1 : 0.94)) return 3;
-  return points >= 74 ? 2 : 1;
+  return points >= 71 ? 2 : 1;
 }
 
 function resetHand(game) {

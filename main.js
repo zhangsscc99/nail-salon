@@ -9,7 +9,7 @@
 // 通过全局 dy 使用已接入的能力（接口见 .dy/dy.d.ts）；文字绘制在画布上，中文字体随包提供（fonts/）。
 
 
-import { createLayerCache } from './layer-cache.js';
+import { safeBox } from './safe-box.js';
 import { pointerToCanvasUV } from './pointer-coordinates.js';
 import { createScene as createFeedScene } from './scenes/feed.js';
 
@@ -65,36 +65,9 @@ function designRect(rect) {
   return { left: a.x, top: a.y, right: b.x, bottom: b.y };
 }
 
-function usable(rect) {
-  return rect.right - rect.left >= MIN_HIT * 2 && rect.bottom - rect.top >= MIN_HIT * 3;
-}
-
-// layoutBox 是能放按钮和文字的最大矩形：在 safeArea 里，避开每一块 avoidAreas；放不下时为 null
 function layoutBox() {
-  if (!snapshot) return FALLBACK;
-  const safe = designRect(snapshot.safeArea);
-  let candidates = [{ left: Math.max(0, safe.left), top: Math.max(0, safe.top), right: Math.min(W, safe.right), bottom: Math.min(H, safe.bottom) }];
-  snapshot.avoidAreas.forEach(function (raw) {
-    const avoid = designRect(raw);
-    candidates = candidates
-      .flatMap(function (r) {
-        const left = Math.max(r.left, avoid.left);
-        const top = Math.max(r.top, avoid.top);
-        const right = Math.min(r.right, avoid.right);
-        const bottom = Math.min(r.bottom, avoid.bottom);
-        if (left >= right || top >= bottom) return [r];
-        return [
-          { left: r.left, top: r.top, right: left, bottom: r.bottom },
-          { left: right, top: r.top, right: r.right, bottom: r.bottom },
-          { left: r.left, top: r.top, right: r.right, bottom: top },
-          { left: r.left, top: bottom, right: r.right, bottom: r.bottom },
-        ];
-      })
-      .filter(usable);
-  });
-  return candidates.reduce(function (best, r) {
-    return !best || (r.right - r.left) * (r.bottom - r.top) > (best.right - best.left) * (best.bottom - best.top) ? r : best;
-  }, null);
+  if (!snapshot?.safeArea) return FALLBACK;
+  return safeBox(designRect(snapshot.safeArea), (snapshot.avoidAreas || []).map(designRect), W, H);
 }
 
 // ---------------- 共享状态（Feed 和详情页共用） ----------------
@@ -108,7 +81,6 @@ const app = {
   H: H,
   canvas: canvas,
   store: store,
-  createLayerCache,
   get dpr() {
     return view.dpr || 1;
   },
@@ -119,7 +91,7 @@ const app = {
   get box() {
     return box;
   },
-  invalidate,
+  invalidate: scheduleFrame,
   applyDesignTransform(target) {
     target.setTransform(view.scale, 0, 0, view.scale, view.ox, view.oy);
   },
@@ -161,6 +133,17 @@ function prefetchDetailIfFeed() {
 
 function render() {
   if (paused) return;
+  if (!box) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = '#f9cbd0';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    app.applyDesignTransform(ctx);
+    ctx.font = '30px ' + font;
+    ctx.fillStyle = '#51213e';
+    ctx.textAlign = 'center';
+    ctx.fillText('请恢复竖屏全屏显示', W / 2, H / 2);
+    return;
+  }
   if (active) {
     active.render(ctx);
   } else {
@@ -195,7 +178,7 @@ function switchScene(name) {
   if (name !== wanted) {
     active?.cancelPress?.();
     loadFailed = false;
-    invalidate();
+    scheduleFrame();
   }
   wanted = name;
   if (switching || name === activeName || loadFailed) return;
@@ -206,7 +189,7 @@ function switchScene(name) {
     active.mount(app);
     render();
     markReady();
-    invalidate();
+    scheduleFrame();
     return;
   }
   switching = loadDetailModule()
@@ -221,7 +204,7 @@ function switchScene(name) {
       console.warn('[scene] 加载失败', name, err);
       if (wanted === name) {
         loadFailed = true;
-        invalidate();
+        scheduleFrame();
       }
     })
     .then(function () {
@@ -240,6 +223,7 @@ function relayout(sizeChanged) {
   if (active && typeof active.onLayout === 'function') active.onLayout(sizeChanged);
   render();
   markReady();
+  scheduleFrame();
 }
 
 function resize() {
@@ -257,11 +241,11 @@ function resize() {
         point.x >= box.left && point.x <= box.right && point.y >= box.bottom - MIN_HIT && point.y <= box.bottom) {
       loadFailed = false;
       switchScene(wanted);
-      invalidate();
+      scheduleFrame();
     } else if (active && activeName === wanted) {
       active.onPointer(type, point, e);
       // 场景在静止态（update 返回 false）停掉 RAF 后，非 move 输入保底唤醒一次重绘，避免结算/重开按钮点击后画面定格。
-      if (type !== 'pointermove') invalidate();
+      if (type !== 'pointermove') scheduleFrame();
     }
   });
 });
@@ -271,7 +255,7 @@ dy.watchSafeArea(function (next) {
   relayout(applyCanvasSize());
 });
 
-function invalidate() {
+function scheduleFrame() {
   if (paused || frameId !== null) return;
   last = performance.now();
   frameId = requestAnimationFrame(frame);
@@ -299,7 +283,7 @@ async function loadFont() {
   }
   if (family) {
     font = JSON.stringify(family) + ', sans-serif';
-    invalidate();
+    scheduleFrame();
   }
 }
 
@@ -316,5 +300,5 @@ dy.onLifecycleChange(function (state) {
   if (state.type === 'show' || state.type === 'scene') resize();
   switchScene(state.scene ?? 'feed');
   if (readyCalled && state.type === 'show') setTimeout(prefetchDetailIfFeed, 0);
-  invalidate();
+  scheduleFrame();
 });
