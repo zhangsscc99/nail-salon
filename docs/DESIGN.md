@@ -13,6 +13,13 @@ Feed 只展示手模和五枚色样，点色样立即整手换色。从宿主主
 
 本轮按单击要求实现选材料后点甲片，两页均不依赖拖拽。按下和释放须在同一热区，450 毫秒内完成，允许 18 个设计单位的轻微抖动。越界移动、长按、取消或切页途中松手不触发动作。无连击计分或双击功能。按错时保留当前工序，在原操作文字处解释下一步。
 
+## 普通浏览器直达详情（仅开发试玩）
+
+将网页和随包资源按原目录部署在 `/nail/` 下。用手机浏览器打开 [直达链接](https://openfolio.uk/nail/?scene=detail) 或 `/nail/#detail`，即可从第 1 关接单，沿用完整的五关流程。无需点击平台主按钮或等待宿主切页。
+
+- 仅启动时读取一次 URL。普通浏览器中查询参数 `scene` 的值为 `detail`，或片段完整等于 `#detail` 时，默认场景为详情。其他情况仍先显示 Feed 试色。页面打开后修改片段需要刷新才生效。
+- 浏览器也会加载 SDK 并提供 `dy`。检测到原生宿主 `window.tt` 或平台运行环境 `window.GameGlobal` 时忽略上述入口，未收到场景时显示 Feed。宿主明确给出的场景始终优先，前后台切换沿用原有生命周期。
+
 ## 画面和运行
 
 - 两页共用粉色缎面、莓红主色、奶油白底和金色点缀。渐变表现甲油光泽，手部用连续贝塞尔曲线、关节线、戒指和珍珠袖口。五个工具是画在工作区下方的独立道具。未引入位图、外链或运行时音频合成。
@@ -22,13 +29,17 @@ Feed 只展示手模和五枚色样，点色样立即整手换色。从宿主主
 
 ## 复验
 
-在项目根目录使用 Node 原生测试与抖音小站CLI。操作用例生成到临时目录，避免测试 JSON 随包分发。模拟器脚本位置按本机安装路径填写。
+在项目根目录先用抖音小站CLI 生成产物，再运行 Node 原生测试。`npm test` 使用本机 Chrome 或 Chromium（可用 `CHROME_BIN` 指定可执行文件），不需要安装 npm 依赖。测试在回环地址临时提供静态文件，模拟 360 × 780、DPR 2 的手机浏览器。
+
+- `test/browser.test.js` 分别截取 `/?scene=detail` 和 `/`，保存在 `.douyin-interact-bridge-cli/acceptance/browser/` 下的 `detail.png`、`feed.png`。断言网页标题、场景文字、订单和工具均符合预期。将画布与同尺寸的纯背景逐像素比较，非透明且任一 RGB 通道相差超过 16 的像素占比须大于 5%。
+- 测试还会点击 Feed 色样，验证 `/nail/` 子路径两种直达方式，以模拟触摸通完五关，并检查宿主标识和切页事件优先级。
+- 模拟器操作用例生成到临时目录，避免测试 JSON 随包分发。模拟器脚本位置按本机安装路径填写。
 
 ```sh
-npm test
 douyin-interact-bridge-cli check . --json
+npm test
 cases=$(node qa/actions.js)
-preview="$HOME/.agents/skills/douyin-interact-bridge-skill/scripts/web-preview.sh"
+preview="$HOME/.codex/skills/douyin-interact-bridge-skill/scripts/web-preview.sh"
 bash "$preview" selftest . --actions "$cases/scenes.json" --dpr both --evidence "$cases/scenes"
 bash "$preview" selftest . --actions "$cases/atelier.json" --dpr both --evidence "$cases/atelier"
 bash "$preview" selftest . --scene detail --evidence "$cases/cold"

@@ -2,7 +2,7 @@
 // 急速美甲室：按互动内容容器规范（container.md）做的双场景 Canvas 2D 互动内容：
 //   - Feed 页（scenes/feed.js）和详情页（scenes/detail.js）是同一个互动内容实例，共用画布和试色
 //   - Feed 首屏上报后预加载详情分包，切到详情才挂载
-//   - 生命周期只用 dy.onLifecycleChange：注册时同步拿到当前场景，之后切页、切后台、回前台都走它；还没收到场景（null）时按 Feed 处理
+//   - 生命周期只用 dy.onLifecycleChange：注册时同步拿到当前场景，之后切页、切后台、回前台都走它；宿主未指定场景时默认 Feed
 //   - 布局按 dy.getSafeArea() 的快照：在 safeArea 里、避开 avoidAreas；dy.watchSafeArea 到了就重排。没有快照时用保守留边
 //   - 同步初始化时先拿 dy.deferFeedReady() 的 ready，首个场景画出来、点按接好后调用它，标记 SDK 首屏就绪
 //   - 使用宿主的详情跳转按钮，布局为它留出位置
@@ -292,6 +292,11 @@ async function loadFont() {
 }
 
 // ---------------- 启动 ----------------
+// 浏览器也会加载 dy。只在没有原生宿主和转换器的普通网页中读取开发入口。
+const browserDetail = !window.GameGlobal && !window.tt &&
+  (window.location.hash === '#detail' || new URLSearchParams(window.location.search).get('scene') === 'detail');
+const fallbackScene = browserDetail ? 'detail' : 'feed';
+
 if (typeof dy.setPreferredFramesPerSecond === 'function') dy.setPreferredFramesPerSecond(60);
 dy.onLifecycleChange(function (state) {
   paused = !state.visible;
@@ -303,7 +308,7 @@ dy.onLifecycleChange(function (state) {
     return;
   }
   if (state.type === 'show' || state.type === 'scene') resize();
-  switchScene(state.scene ?? 'feed');
+  switchScene(state.scene ?? fallbackScene);
   if (readyCalled && state.type === 'show') setTimeout(prefetchDetailIfFeed, 0);
   scheduleFrame();
 });
