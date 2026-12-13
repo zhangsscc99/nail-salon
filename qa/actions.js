@@ -78,14 +78,16 @@ const feedRet = tapBox('返回Feed换正红', fv.swatches[4], feedHandRegion, 0.
 const ticketOpen = tapBox('展开订单看细节', b.ticket, b.ticket, 0.004);
 const ticketFold = tapBox('收起订单', b.ticket, b.ticket, 0.004);
 const accept = tapBox('接单', b.action, b.action, 0.06);
-const wrongSkip = tapBox('未修剪跳步提示', b.tools[3], b.action, 0.02);
-const clip = tapBox('指甲剪', b.tools[0], b.action, 0.02);
-const file = tapBox('磨甲片', b.tools[1], b.action, 0.02);
-const build = tapBox('建构甲', b.tools[2], b.action, 0.02);
-const gel = tapBox('甲油胶', b.tools[3], b.action, 0.02);
-const uvGel = tapBox('烤灯烘干底胶', b.tools[5], b.action, 0.02);
+const wrongSkip = tapBox('未修剪跳步提示', b.tools[2], b.action, 0.02);
+const clipTool = tapBox('选指甲剪', b.tools[0], b.action, 0.02);
+const clipNails = b.nails.map((nb, i) => tapBox('剪甲' + i, nb, nb, 0.005));
+const fileTool = tapBox('选磨甲片', b.tools[1], b.action, 0.02);
+const fileNails = b.nails.map((nb, i) => tapBox('磨甲' + i, nb, nb, 0.003));
+const gel = tapBox('甲油胶黏合', b.tools[2], b.action, 0.02);
+const build = tapBox('贴建构甲片', b.tools[3], b.action, 0.02);
+const uvBond = tapBox('烤灯固化甲片', b.tools[5], b.action, 0.02);
 const pickColor = tapBox('选目标色甲油瓶', b.colors[0], b.action, 0.01);
 
-save('scenes', [feedTap, ticketOpen, ticketFold, accept, wrongSkip, clip, file, build, gel, uvGel, feedRet]);
-save('atelier', [accept, clip, file, build, gel, uvGel, pickColor]);
+save('scenes', [feedTap, ticketOpen, ticketFold, accept, wrongSkip, clipTool, clipNails[0], clipNails[1], clipNails[2], feedRet]);
+save('atelier', [accept, clipTool, ...clipNails, fileTool, fileNails[0], fileNails[1]]);
 console.log(out);

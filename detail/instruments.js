@@ -1,12 +1,12 @@
 import { rect, dot, stroke, gradient, star } from '../studio.js';
 
-// 6 件美甲工具图标：0 指甲剪 / 1 磨甲片 / 2 建构甲片 / 3 甲油胶 / 4 磁铁 / 5 UV 烤灯
+// 6 件美甲工具图标：0 指甲剪 / 1 磨甲片 / 2 甲油胶(黏合剂) / 3 建构甲片 / 4 磁铁 / 5 UV 烤灯
 export function instrument(c, index, x, y, scale = 0.88) {
   const edge = '#ac596f';
   c.save();
   c.translate(x, y);
   c.scale(scale, scale);
-  c.rotate([-0.64, 0.66, 0.35, -0.12, -0.25, 0][index] || 0);
+  c.rotate([-0.64, 0.66, -0.12, 0.35, -0.25, 0][index] || 0);
   const silver = gradient(c, -15, 0, 15, 0, ['#b2c1d6', '#ffffff', '#b9cee4', '#9babc2']);
   const pink = gradient(c, -20, 0, 20, 0, ['#e77991', '#ffd6d9', '#f88fa4']);
   switch (index) {
@@ -29,6 +29,15 @@ export function instrument(c, index, x, y, scale = 0.88) {
       }
       break;
     case 2:
+      // 甲油胶（黏合本甲与建构甲片的胶瓶）
+      rect(c, -11, -33, 22, 32, 5, pink, edge);
+      rect(c, -6, -28, 4, 22, 2, '#fff1ef');
+      rect(c, -21, -5, 42, 36, 10, pink, edge, 3);
+      rect(c, -14, -10, 28, 7, 3, '#ffde9f', edge);
+      star(c, 0, 13, 13, '#fff3e3');
+      break;
+    case 3:
+      // 建构甲片（延长贴片）
       for (const a of [-0.48, 0.22]) {
         c.save();
         c.rotate(a);
@@ -38,13 +47,6 @@ export function instrument(c, index, x, y, scale = 0.88) {
         c.restore();
       }
       star(c, 18, -20, 14, '#e1a63e');
-      break;
-    case 3:
-      rect(c, -11, -33, 22, 32, 5, pink, edge);
-      rect(c, -6, -28, 4, 22, 2, '#fff1ef');
-      rect(c, -21, -5, 42, 36, 10, pink, edge, 3);
-      rect(c, -14, -10, 28, 7, 3, '#ffde9f', edge);
-      star(c, 0, 13, 13, '#fff3e3');
       break;
     case 4:
       // 猫眼磁铁棒（粉金双极 U 型磁铁 + 吸光磁感星芒）

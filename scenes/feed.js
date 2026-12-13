@@ -66,7 +66,7 @@ export function createScene() {
       ];
       label(c, app.font, app.title, x, top + 60, 68, w, theme.rose, true);
       label(c, app.font, '点色板试色 · ' + inks[tint][0], x, top + 132, 32, w);
-      mat(c, x, y + 220 * scale, 392 * scale, 578 * scale, time);
+      mat(c, x, y + 216 * scale, 348 * scale, 596 * scale, time);
       hand(c, x, y, scale, nails, 'almond');
       swatches.forEach((r, i) => bottle(c, r, i, tint === i, time));
     },

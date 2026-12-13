@@ -179,3 +179,88 @@ export async function measureGemRadii() {
   }
   return out;
 }
+
+// 在离屏画布真实渲染落到甲面上的圆钻与爱心钻（覆盖全部 8 色），实测核心区域 RGB 与所选色 base 的 CIE76 ΔE
+// 并验证切换颜色时落钻像素确实改变。
+export async function measurePlacedGemColors() {
+  const { nail, gemColors, nailShapes } = await import('./studio.js');
+  const linear = Array.from({ length: 256 }, (_, byte) => {
+    const s = byte / 255;
+    return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  });
+  function rgbToLab(r, g, b) {
+    const rl = linear[Math.round(r)], gl = linear[Math.round(g)], bl = linear[Math.round(b)];
+    const x = (0.4124564 * rl + 0.3575761 * gl + 0.1804375 * bl) / 0.95047;
+    const y = (0.2126729 * rl + 0.7151522 * gl + 0.0721750 * bl) / 1.00000;
+    const z = (0.0193339 * rl + 0.1191920 * gl + 0.9503041 * bl) / 1.08883;
+    const f = t => t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116;
+    const fx = f(x), fy = f(y), fz = f(z);
+    return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)];
+  }
+  function hexToRgb(hex) {
+    const n = parseInt(hex.slice(1), 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+  function deltaE(rgb1, rgb2) {
+    const [l1, a1, b1] = rgbToLab(...rgb1);
+    const [l2, a2, b2] = rgbToLab(...rgb2);
+    return Math.hypot(l1 - l2, a1 - a2, b1 - b2);
+  }
+  const dim = nailShapes.almond;
+  const gy = dim.bottom - dim.h * 0.36;
+  const results = [];
+  for (const shape of ['round', 'heart']) {
+    for (let ci = 0; ci < gemColors.length; ci++) {
+      const c = document.createElement('canvas');
+      c.width = 200;
+      c.height = 240;
+      const ctx = c.getContext('2d');
+      const sc = 2.0;
+      const ox = 100, oy = 140;
+      nail(ctx, {
+        prep: 3, color: 4, style: 'solid', shape: 'almond',
+        accessory: { shape, size: 'M', gemColor: ci, layout: 'single' },
+      }, ox, oy, 0, sc, 'almond');
+      const cx = Math.round(ox), cy = Math.round(oy + gy * sc);
+      const d = ctx.getImageData(cx - 2, cy - 2, 5, 5).data;
+      let r = 0, g = 0, b = 0, n = 0;
+      for (let i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; n++; }
+      const rgb = [r / n, g / n, b / n];
+      results.push({
+        shape,
+        colorIndex: ci,
+        name: gemColors[ci][0],
+        hex: gemColors[ci][1],
+        rgb: rgb.map(Math.round),
+        deltaE: Number(deltaE(rgb, hexToRgb(gemColors[ci][1])).toFixed(2)),
+      });
+    }
+  }
+  return results;
+}
+
+// 对比初始不规则本甲（prep=0）与已剪磨平整本甲（prep=2）的真实渲染像素，确保视觉上明显可区分“需要修”
+export async function measureIrregularVsSmooth() {
+  const { hand } = await import('./studio.js');
+  const { createGame } = await import('./salon.js');
+  const W = 420, H = 560;
+  function renderNails(nails) {
+    const c = document.createElement('canvas');
+    c.width = W;
+    c.height = H;
+    const ctx = c.getContext('2d');
+    hand(ctx, W / 2, 110, 0.88, nails, 'almond');
+    return ctx.getImageData(0, 0, W, H).data;
+  }
+  const g = createGame(3, 0);
+  const rawPx = renderNails(g.nails);
+  const smoothNails = g.nails.map(n => ({ ...n, prep: 2, irregular: false }));
+  const smoothPx = renderNails(smoothNails);
+  let diff = 0;
+  for (let i = 0; i < rawPx.length; i += 4) {
+    if (Math.abs(rawPx[i] - smoothPx[i]) + Math.abs(rawPx[i + 1] - smoothPx[i + 1]) + Math.abs(rawPx[i + 2] - smoothPx[i + 2]) + Math.abs(rawPx[i + 3] - smoothPx[i + 3]) > 24) {
+      diff++;
+    }
+  }
+  return { diffPixels: diff, totalPixels: W * H, diffRatio: Number((diff / (W * H)).toFixed(4)) };
+}

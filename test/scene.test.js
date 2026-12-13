@@ -56,11 +56,23 @@ test('版式四区硬断言：右瓶左钻贴边 ≤8px、手中心偏移 ≤2%�
     assert.equal(b.nails.length, 5);
     assert.equal(b.subbar.length, artStyles.length);
 
+    // 第二轮放大两侧栏量化断言（改造前 92/720 = 12.78%，改造后应明显提升且与手部零重叠）
+    if (safe.right - safe.left >= 670) {
+      const prevRatio = 92 / 720;
+      const rightRatio = b.colors[0].w / 720;
+      const leftRatio = b.accessories[0].w / 720;
+      assert.ok(rightRatio > prevRatio + 0.025, `右侧甲油瓶栏占屏宽比例未显著提升: ${(rightRatio * 100).toFixed(2)}%`);
+      assert.ok(leftRatio > prevRatio + 0.025, `左侧钻饰栏占屏宽比例未显著提升: ${(leftRatio * 100).toFixed(2)}%`);
+      assert.ok(b.accessories[2].y < b.gemColorBtn.y && b.gemColorBtn.y < b.gemSizes[0].y, '左侧栏应按形制→颜色→尺寸排布');
+    }
+
     // 左右两列外沿贴 safeArea 边缘（≤ 8px）
     const rightOuter = Math.max(...b.colors.map(r => r.x + r.w));
     const leftOuter = Math.min(...[...b.accessories, ...b.gemSizes, b.gemColorBtn].map(r => r.x));
     assert.ok(safe.right - rightOuter <= 8, '右侧甲油瓶应紧贴安全区右边缘');
     assert.ok(leftOuter - safe.left <= 8, '左侧钻饰栏应紧贴安全区左边缘');
+    assert.ok(Math.max(...[...b.accessories, ...b.gemSizes, b.gemColorBtn].map(r => r.x + r.w)) <= b.handLeft + 1e-6, '左侧栏不得侵入中央手部走廊');
+    assert.ok(Math.min(...b.colors.map(r => r.x)) >= b.handRight - 1e-6, '右侧栏不得侵入中央手部走廊');
 
     // 手中心与屏幕/安全区中线偏移 ≤ 2%
     const centerLine = (safe.left + safe.right) / 2;
@@ -108,7 +120,12 @@ test('详情页点击某瓶后该瓶为选中态且上一瓶取消，可连续�
   scene.mount(host);
   const g = host.store.game;
   touch(scene, point(b.action));
-  for (const idx of [0, 1, 2, 3, 5]) touch(scene, point(b.tools[idx])); // 含甲油胶后照灯
+  // 剪 → 磨 → 甲油胶黏合 → 贴建构甲片 → 烤灯固化
+  touch(scene, point(b.tools[0]));
+  g.nails.forEach((n, i) => { for (let k = 0; k < n.trimNeed; k++) touch(scene, point(b.nails[i])); });
+  touch(scene, point(b.tools[1]));
+  g.nails.forEach((n, i) => { for (let k = 0; k < n.fileNeed; k++) touch(scene, point(b.nails[i])); });
+  for (const idx of [2, 3, 5]) touch(scene, point(b.tools[idx]));
   assert.equal(g.stage, 'paint');
   let prev = null;
   for (let i = 0; i < inks.length; i++) {
@@ -161,8 +178,12 @@ test('真实场景热区通完五关（含照灯硬规则、款式条、三形�
     for (let k = 0; k < g.level.targetOrders; k++) {
       tap(b.ticket);
       tap(b.action); // 接单
-      // clip -> file -> build -> gel -> uv(底胶烘干)
-      for (const idx of [0, 1, 2, 3, 5]) tap(b.tools[idx]);
+      // 逐指修剪 → 逐指打磨 → 甲油胶黏合 → 贴建构甲片 → UV 固化
+      tap(b.tools[0]);
+      g.nails.forEach((n, i) => { for (let r = 0; r < n.trimNeed; r++) tap(b.nails[i]); });
+      tap(b.tools[1]);
+      g.nails.forEach((n, i) => { for (let r = 0; r < n.fileNeed; r++) tap(b.nails[i]); });
+      for (const idx of [2, 3, 5]) tap(b.tools[idx]);
       // 上色
       g.order.forEach((n, i) => { tap(b.colors[n.color]); tap(b.nails[i]); });
       // 若含猫眼：点磁铁工具并在对应指甲上拖动拉出合规光带
@@ -197,13 +218,12 @@ test('真实场景热区通完五关（含照灯硬规则、款式条、三形�
         });
         tap(b.tools[5]);
       }
-      // 钻饰层（若有）+ 照灯
+      // 钻饰层（若有）：先选形制 → 再选颜色 → 再选尺寸 + 照灯
       if (g.stage === 'decorate') {
         g.order.forEach((n, i) => {
           if (!n.accessory) return;
           tap(b.accessories[ornaments.indexOf(n.accessory.shape)]);
           if (n.accessory.shape !== 'bow') {
-            tap(b.gemSizes[gemSizes.indexOf(n.accessory.size)]);
             while (g.gemColor !== n.accessory.gemColor) {
               const page = g.gemColor >= 4 ? 4 : 0;
               if (n.accessory.gemColor >= page && n.accessory.gemColor < page + 4) {
@@ -212,6 +232,7 @@ test('真实场景热区通完五关（含照灯硬规则、款式条、三形�
                 tap(b.gemColorBtn);
               }
             }
+            tap(b.gemSizes[gemSizes.indexOf(n.accessory.size)]);
           }
           tap(b.nails[i]);
         });

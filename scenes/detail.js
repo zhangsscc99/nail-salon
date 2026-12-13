@@ -17,20 +17,24 @@ function panel(c, x, y, w, h, radius, active = false) {
   rect(c, x, y, w, h, radius, surface, active ? coral : rim, active ? 3 : 2);
 }
 
-const toolNames = ['指甲剪', '磨甲片', '建构甲', '甲油胶', '磁铁', 'UV烤灯'];
+const toolNames = ['指甲剪', '磨甲片', '甲油胶', '建构甲', '磁铁', 'UV烤灯'];
 const decorNames = { round: '圆钻', heart: '爱心', bow: '蝴蝶结' };
 const styleNames = { solid: '纯色', french: '法式', glitter: '闪粉', cuticle: '亮片', polka: '波点', cateye: '猫眼' };
 const layoutNames = { single: '', chain: '链', full: '满' };
 
 const hints = {
-  clip: '点指甲剪修甲',
-  file: '点磨甲片打磨',
-  build: '点建构加长甲片',
-  gel: '点甲油胶上底胶',
-  uv: '未烘干 · 点 UV烤灯烘干',
+  gel: '点甲油胶涂胶贴合',
+  build: '点建构甲片贴合本甲',
+  uv: '未固化 · 点UV烤灯固化',
 };
 
 function instruction(g) {
+  if (g.stage === 'clip') {
+    return g.selected === 'clip' ? '点不齐指甲修剪齐整' : '点指甲剪修齐本甲';
+  }
+  if (g.stage === 'file') {
+    return g.selected === 'file' ? '点指甲打磨平整' : '点磨甲片打磨平整';
+  }
   if (g.stage === 'paint') {
     return g.selected === null ? '点右侧甲油瓶选色' : inks[g.selected][0] + ' · 点对应指甲上色';
   }
@@ -48,8 +52,8 @@ function instruction(g) {
     return gc + sz + kind + ' · 点对应指甲贴钻';
   }
   if (g.stage === 'uv') {
-    const tag = g.uncuredLayer === 'gel' ? '甲油胶' : g.uncuredLayer === 'color' ? '甲油色' : g.uncuredLayer === 'art' ? '款式层' : '钻饰胶';
-    return tag + '未烘干 · 点UV烤灯';
+    const tag = g.uncuredLayer === 'bond' ? '甲片' : g.uncuredLayer === 'color' ? '甲油色' : g.uncuredLayer === 'art' ? '款式层' : '钻饰胶';
+    return tag + '未固化 · 点UV烤灯';
   }
   return hints[g.stage] || '';
 }
@@ -124,8 +128,8 @@ export function createScene() {
         ...b.tools.map((box, i) => ({ box, action: tools[i] })),
         ...b.colors.map((box, value) => ({ box, action: 'color', value })),
         ...b.accessories.map((box, i) => ({ box, action: 'accessory', value: ornaments[i] })),
+        ...(b.gemColorBtn ? [{ box: b.gemColorBtn, action: b.subbar.length ? 'gemColorPage' : 'gemColorNext' }] : []),
         ...b.gemSizes.map((box, i) => ({ box, action: 'gemSize', value: gemSizes[i] })),
-        ...(b.gemColorBtn ? [{ box: b.gemColorBtn, action: 'gemColorNext' }] : []),
         ...b.nails.map((box, value) => ({ box, action: 'nail', value })),
       ];
     }
@@ -145,8 +149,24 @@ export function createScene() {
     if (!ok) {
       if (prev === 'accept') {
         expanded = true;
+      } else if (prev === 'clip') {
+        if (action === 'nail' && g.selected === 'clip' && g.nails[value]?.overClipped) {
+          feedback = '剪过头 · 换下一指';
+        } else {
+          feedback = '先用指甲剪修齐五指';
+        }
+      } else if (prev === 'file') {
+        if (action === 'nail' && g.selected === 'file' && g.nails[value]?.overFiled) {
+          feedback = '已磨平 · 换下一指';
+        } else {
+          feedback = '先用磨甲片磨平五指';
+        }
+      } else if (prev === 'gel') {
+        feedback = '先涂甲油胶再贴甲片';
+      } else if (prev === 'build') {
+        feedback = '先贴建构甲片再烤灯';
       } else if (prev === 'uv') {
-        feedback = '未烘干 · 请先点 UV烤灯';
+        feedback = '未固化 · 请先点UV烤灯';
       } else if (prev === 'paint' && action === 'nail') {
         feedback = g.nails[value].color !== null ? '这片已上色 · 换一指' : '选右侧' + inks[g.order[value].color][0] + '再涂这片';
       } else if (prev === 'art' && action === 'nail') {
@@ -308,12 +328,24 @@ export function createScene() {
       if (!expanded) text('学徒在做另一只 · ' + level.name, x, r.y + r.h - 14, 24, w - 24, ink);
       c.restore();
 
-      // 中央手模（严格居中，长杏仁/短椭圆/长棺材随关升级）
-      mat(c, b.hx, b.y + 222 * b.scale, 344 * b.scale, 536 * b.scale, time);
+      // 中央手模（严格居中，第三轮更修长纤细手型，甲形随关升级）
+      mat(c, b.hx, b.y + 224 * b.scale, 314 * b.scale, 566 * b.scale, time);
       c.save();
       if (ended) c.globalAlpha = 0.24;
       hand(c, b.hx, b.y, b.scale, g.nails, level.shape);
       c.restore();
+
+      // 剪磨阶段对尚未完成的指甲给予柔和提示点，清晰标出还需修剪或打磨的指尖
+      if (!ended && ((stage === 'clip' && g.selected === 'clip') || (stage === 'file' && g.selected === 'file'))) {
+        g.nails.forEach((n, i) => {
+          const needMore = stage === 'clip' ? n.trimDone < n.trimNeed : n.fileDone < n.fileNeed;
+          if (!needMore) return;
+          const [tx, ty] = tips[i];
+          const px = b.hx + tx * b.scale;
+          const py = b.y + (ty - 24) * b.scale;
+          star(c, px, py, 7 * b.scale, coral, 4);
+        });
+      }
 
       // 猫眼磁铁引导虚线与实时磁铁棒反馈
       if (stage === 'magnet') {
@@ -358,39 +390,53 @@ export function createScene() {
         bottle(c, box, i, stage === 'paint' && g.selected === i, time);
       });
 
-      // 2. 左侧钻饰与配饰列（贴左边缘）：3 形制 + 3 尺寸档 + 钻色切换
+      // 2. 左侧钻饰与配饰列（整体放大并按「形制 → 钻色 → 尺寸」排布，紧贴左边缘）
+      const gemShapeForPreview = g.selected === 'heart' ? 'heart' : 'round';
+      const drawPreviewGem = (cx, cy, r, ci) => (
+        gemShapeForPreview === 'heart' ? drawHeartGem(c, cx, cy, r, ci) : drawRoundGem(c, cx, cy, r, ci)
+      );
+
       b.accessories.forEach((box, i) => {
         const kind = ornaments[i];
         const active = stage === 'decorate' && g.selected === kind;
-        panel(c, box.x + 2, box.y + 2, box.w - 4, box.h - 4, 18, active);
+        const u = Math.min(box.w, box.h) / 88;
+        const fontSz = Math.round(23 * Math.min(1.28, u));
+        panel(c, box.x + 2, box.y + 2, box.w - 4, box.h - 4, 20, active);
         const cx = box.x + box.w / 2;
         const cy = box.y + box.h * 0.39;
-        if (kind === 'bow') drawBow(c, cx, cy, 1.35);
-        else if (kind === 'heart') drawHeartGem(c, cx, cy, 15, g.gemColor);
-        else drawRoundGem(c, cx, cy, 15, g.gemColor);
-        text(decorNames[kind], cx, box.y + box.h - 18, 25, box.w - 8, active ? rose : ink, true);
-      });
-
-      b.gemSizes.forEach((box, i) => {
-        const sz = gemSizes[i];
-        const active = stage === 'decorate' && g.gemSize === sz;
-        panel(c, box.x + 2, box.y + 2, box.w - 4, box.h - 4, 18, active);
-        const cx = box.x + box.w / 2;
-        const cy = box.y + box.h * 0.38;
-        drawRoundGem(c, cx, cy, gemSizeRadii[sz] * 1.45, g.gemColor);
-        text(gemSizeLabels[sz] + '号', cx, box.y + box.h - 18, 25, box.w - 8, active ? rose : ink, true);
+        if (kind === 'bow') drawBow(c, cx, cy, 1.38 * u);
+        else if (kind === 'heart') drawHeartGem(c, cx, cy, Math.round(16 * u), g.gemColor);
+        else drawRoundGem(c, cx, cy, Math.round(16 * u), g.gemColor);
+        if (active) star(c, box.x + box.w - 18, box.y + 18, 8, rose, 4);
+        text(decorNames[kind], cx, box.y + box.h - Math.round(19 * Math.min(1.18, u)), fontSz, box.w - 8, active ? rose : ink, true);
       });
 
       if (b.gemColorBtn) {
         const box = b.gemColorBtn;
-        const active = stage === 'decorate';
-        panel(c, box.x + 2, box.y + 2, box.w - 4, box.h - 4, 18, false);
+        const active = stage === 'decorate' && g.selected !== 'bow';
+        const u = Math.min(box.w, box.h) / 88;
+        const fontSz = Math.round(22 * Math.min(1.28, u));
+        panel(c, box.x + 2, box.y + 2, box.w - 4, box.h - 4, 20, active);
         const cx = box.x + box.w / 2;
-        drawRoundGem(c, cx, box.y + box.h * 0.38, 14, g.gemColor);
-        text(gemColors[g.gemColor][0].slice(0, 2) + '换', cx, box.y + box.h - 18, 24, box.w - 8, active ? rose : ink, true);
+        drawPreviewGem(cx, box.y + box.h * 0.39, Math.round(16 * u), g.gemColor);
+        const pageTag = b.subbar.length ? (g.gemColor >= 4 ? '5-8色' : '1-4色') : (gemColors[g.gemColor][0].slice(0, 2) + '换');
+        text(pageTag, cx, box.y + box.h - Math.round(19 * Math.min(1.18, u)), fontSz, box.w - 8, active ? rose : ink, true);
       }
 
-      // 3. 中央上方快捷条：decorate 阶段直接显示 4 色施华洛世奇钻色，其余阶段显示 4 大工艺款式
+      b.gemSizes.forEach((box, i) => {
+        const sz = gemSizes[i];
+        const active = stage === 'decorate' && g.selected !== 'bow' && g.gemSize === sz;
+        const u = Math.min(box.w, box.h) / 88;
+        const fontSz = Math.round(23 * Math.min(1.28, u));
+        panel(c, box.x + 2, box.y + 2, box.w - 4, box.h - 4, 20, active);
+        const cx = box.x + box.w / 2;
+        const cy = box.y + box.h * 0.39;
+        drawPreviewGem(cx, cy, gemSizeRadii[sz] * 1.48 * Math.min(1.32, u), g.gemColor);
+        if (active) star(c, box.x + box.w - 18, box.y + 18, 8, rose, 4);
+        text(gemSizeLabels[sz] + '号', cx, box.y + box.h - Math.round(19 * Math.min(1.18, u)), fontSz, box.w - 8, active ? rose : ink, true);
+      });
+
+      // 3. 中央上方快捷条：decorate 阶段按所选形制（圆钻/爱心）展示 8 色施华洛世奇钻色，其余阶段展示 4 大工艺款式
       if (b.subbar.length) {
         if (stage === 'decorate') {
           const page = g.gemColor >= 4 ? 4 : 0;
@@ -399,8 +445,9 @@ export function createScene() {
             const active = g.gemColor === ci;
             panel(c, box.x + 2, box.y + 2, box.w - 4, box.h - 4, 18, active);
             const cx = box.x + box.w / 2;
-            drawRoundGem(c, cx, box.y + 30, 14, ci);
-            text(gemColors[ci][0].slice(0, 3), cx, box.y + box.h - 18, 24, box.w - 8, active ? rose : ink, true);
+            drawPreviewGem(cx, box.y + 30, 16, ci);
+            if (active) star(c, box.x + box.w - 16, box.y + 16, 7, rose, 4);
+            text(gemColors[ci][0].slice(0, 3), cx, box.y + box.h - 18, 25, box.w - 8, active ? rose : ink, true);
           });
         } else {
           b.subbar.forEach((box, i) => {
@@ -414,7 +461,7 @@ export function createScene() {
         }
       }
 
-      // 4. 底部工具栏（6 工具：指甲剪 / 磨甲片 / 建构甲 / 甲油胶 / 磁铁 / UV烤灯）
+      // 4. 底部工具栏（6 工具：指甲剪 / 磨甲片 / 甲油胶 / 建构甲 / 磁铁 / UV烤灯）
       b.tools.forEach((box, i) => {
         const key = tools[i];
         const active = stage === key || (key === 'magnet' && stage === 'magnet' && g.magnetActive);

@@ -1,6 +1,6 @@
 import { inks, gemColors, gemSizes } from './studio.js';
 
-export const tools = ['clip', 'file', 'build', 'gel', 'magnet', 'uv'];
+export const tools = ['clip', 'file', 'gel', 'build', 'magnet', 'uv'];
 export const ornaments = ['round', 'heart', 'bow'];
 export const artStyles = ['french', 'glitter', 'cuticle', 'polka'];
 export const allStyles = ['solid', 'contrast', 'french', 'glitter', 'cuticle', 'polka', 'cateye'];
@@ -8,6 +8,35 @@ export const allStyles = ['solid', 'contrast', 'french', 'glitter', 'cuticle', '
 export const CATEYE_ANGLE_TOL = 0.52; // ~30°（光带对称，按模 π 折算）
 export const CATEYE_POS_TOL = 0.28;   // 归一化甲面纵坐标容差
 export const CATEYE_MIN_PULL = 18;    // 最小拖动距离，防止误点成带
+
+// 每关本甲初始不规则度配置（关卡越高越乱：长度参差更大、缺口更深、过长需修两剪的指更多）
+const RAW_PROFILES = [
+  // Lv 1: 明显长短不一 + 2 处缺口，每指修 1 剪即可齐整
+  { lengths: [1.28, 0.92, 1.38, 0.96, 1.24], skews: [0.14, -0.11, 0.16, -0.13, 0.12], notchCount: 2, notchDepth: 4.5, extraTrims: [] },
+  // Lv 2: 更明显高低错落 + 3 处缺口
+  { lengths: [1.34, 0.88, 1.44, 0.94, 1.30], skews: [-0.17, 0.14, -0.18, 0.16, -0.15], notchCount: 3, notchDepth: 5.2, extraTrims: [] },
+  // Lv 3: 含 1 指严重过长（需修 2 剪）+ 3 处较深缺口
+  { lengths: [1.32, 0.86, 1.56, 0.92, 1.36], skews: [0.20, -0.16, 0.22, -0.18, 0.19], notchCount: 3, notchDepth: 6.0, extraTrims: [2] },
+  // Lv 4: 含 1 指严重过长（需修 2 剪）+ 4 处毛糙缺口
+  { lengths: [1.40, 0.84, 1.58, 0.90, 1.42], skews: [-0.22, 0.19, -0.24, 0.20, -0.21], notchCount: 4, notchDepth: 6.8, extraTrims: [2] },
+  // Lv 5: 含 2 指严重过长（需修 2 剪）+ 4 处深缺口与大斜断边
+  { lengths: [1.44, 1.56, 1.62, 0.84, 1.42], skews: [0.25, -0.22, 0.26, -0.24, 0.23], notchCount: 4, notchDepth: 7.5, extraTrims: [1, 2] },
+];
+
+export function makeRawProfile(levelIndex, orderNumber, nailIndex) {
+  const prof = RAW_PROFILES[Math.max(0, Math.min(RAW_PROFILES.length - 1, levelIndex))];
+  const slot = (nailIndex + orderNumber) % 5;
+  const rawLength = prof.lengths[slot];
+  const rawSkew = prof.skews[slot] * (orderNumber % 2 ? -1 : 1);
+  const trimNeed = prof.extraTrims.includes(slot) ? 2 : 1;
+  const notches = [];
+  for (let k = 0; k < prof.notchCount; k++) {
+    const u = -0.68 + ((k + 0.5) / prof.notchCount) * 1.36 + (((slot + k) % 3) - 1) * 0.06;
+    const depth = prof.notchDepth * (0.78 + ((slot + k * 2) % 3) * 0.16);
+    notches.push({ u: Number(Math.max(-0.78, Math.min(0.78, u)).toFixed(2)), depth: Number(depth.toFixed(1)) });
+  }
+  return { rawLength, rawSkew, notches, trimNeed, fileNeed: 1 };
+}
 
 function gem(shape, size = 'M', gemColor = 0, layout = 'single') {
   return shape === 'bow'
@@ -17,13 +46,13 @@ function gem(shape, size = 'M', gemColor = 0, layout = 'single') {
 
 // 五关难度曲线（纯色 → 跳色 → 法式/闪粉/亮片/波点 → 带钻 → 猫眼 + 五指混搭满配）
 // 甲形逐关升级：短椭圆(oval) → 长杏仁(almond) → 长棺材(coffin)
-// 每关 recipes 数组按单号轮换，确保同关不同单款式有变化且五指混搭数精确等于 mix
+// 时限随第二轮逐指剪磨+甲油胶黏合建构甲片固化完整工序重算，严格满足最优路径 ≤ 时限 × 70%（详见 docs/BALANCE.md）
 export const levels = [
   {
     name: '纯色入门',
     category: 'solid',
     shape: 'oval',
-    timeLimit: 140,
+    timeLimit: 176,
     targetOrders: 2,
     mix: 1,
     colorShift: 0,
@@ -35,7 +64,7 @@ export const levels = [
     name: '跳色撞色',
     category: 'contrast',
     shape: 'almond',
-    timeLimit: 128,
+    timeLimit: 166,
     targetOrders: 2,
     mix: 2,
     colorShift: 1,
@@ -47,7 +76,7 @@ export const levels = [
     name: '法式闪粉',
     category: 'french_glitter',
     shape: 'almond',
-    timeLimit: 118,
+    timeLimit: 156,
     targetOrders: 2,
     mix: 3,
     colorShift: 3,
@@ -60,7 +89,7 @@ export const levels = [
     name: '奢华带钻',
     category: 'rhinestone',
     shape: 'coffin',
-    timeLimit: 108,
+    timeLimit: 146,
     targetOrders: 3,
     mix: 4,
     colorShift: 4,
@@ -74,7 +103,7 @@ export const levels = [
     name: '猫眼混搭',
     category: 'cateye_mix',
     shape: 'coffin',
-    timeLimit: 100,
+    timeLimit: 138,
     targetOrders: 3,
     mix: 5,
     colorShift: 5,
@@ -138,19 +167,35 @@ export function matches(nail, goal) {
 }
 
 function resetHand(game) {
-  game.nails = Array.from({ length: 5 }, () => ({
-    prep: 0,
-    gel: false,
-    color: null,
-    style: 'solid',
-    pattern: null,
-    catEye: null,
-    accessory: null,
-    wet: false,
-    cured: false,
-    curedCoats: 0,
-    shape: game.level.shape,
-  }));
+  game.nails = Array.from({ length: 5 }, (_, i) => {
+    const raw = makeRawProfile(game.index, game.completed, i);
+    return {
+      prep: 0,
+      irregular: true,
+      rawLength: raw.rawLength,
+      rawSkew: raw.rawSkew,
+      notches: raw.notches,
+      trimNeed: raw.trimNeed,
+      trimDone: 0,
+      overClipped: false,
+      clipQuality: 0,
+      fileNeed: raw.fileNeed,
+      fileDone: 0,
+      overFiled: false,
+      fileQuality: 0,
+      gel: false,
+      built: false,
+      color: null,
+      style: 'solid',
+      pattern: null,
+      catEye: null,
+      accessory: null,
+      wet: false,
+      cured: false,
+      curedCoats: 0,
+      shape: game.level.shape,
+    };
+  });
   game.selected = null;
   game.gemSize = 'M';
   game.gemColor = 0;
@@ -173,6 +218,7 @@ export function createGame(index = 0, tint = 0) {
     elapsed: 0,
     hits: 0,
     errors: 0,
+    prepPenalty: 0,
     rating: 0,
     totalCoatLayers: 0,
     totalUvCures: 0,
@@ -181,8 +227,19 @@ export function createGame(index = 0, tint = 0) {
   return game;
 }
 
+export function prepScore(nails) {
+  const clipAvg = nails.reduce((s, n) => s + (n.clipQuality || 0), 0) / nails.length;
+  const fileAvg = nails.reduce((s, n) => s + (n.fileQuality || 0), 0) / nails.length;
+  return { clipAvg, fileAvg };
+}
+
 export function accuracy(game) {
-  return game.hits + game.errors ? game.hits / (game.hits + game.errors) : 1;
+  const base = game.hits + game.errors ? game.hits / (game.hits + game.errors) : 1;
+  const penalty = game.prepPenalty || 0;
+  if (!penalty) return base;
+  const totalNails = Math.max(5, (game.completed + 1) * 5);
+  const prepFactor = Math.max(0.4, 1 - penalty / (totalNails * 2));
+  return base * prepFactor;
 }
 
 export function tick(game, seconds) {
@@ -214,6 +271,7 @@ export function act(game, action, value) {
   if (stage === 'accept') {
     if (action !== 'accept') return false;
     game.stage = 'clip';
+    game.selected = null;
     return true;
   }
 
@@ -222,7 +280,70 @@ export function act(game, action, value) {
     return false;
   }
 
-  // 允许在 decorate 阶段自由切换尺寸与钻色（不记错步）
+  // 工序 1：指甲剪逐指修剪不规则本甲（未剪齐禁进入磨甲片；重复剪已齐指判剪过头扣准确度）
+  if (stage === 'clip') {
+    if (action === 'clip') {
+      game.selected = 'clip';
+      return true;
+    }
+    if (action === 'nail') {
+      if (game.selected !== 'clip') return miss();
+      const nail = nails[value];
+      if (!nail) return miss();
+      if (nail.trimDone >= nail.trimNeed) {
+        nail.overClipped = true;
+        nail.trimDone++;
+        nail.clipQuality = Math.max(0.4, (nail.clipQuality || 1) - 0.35);
+        game.prepPenalty += 0.35;
+        return miss();
+      }
+      nail.trimDone++;
+      nail.clipQuality = nail.trimDone / nail.trimNeed;
+      if (nail.trimDone === nail.trimNeed) nail.prep = 1;
+      game.hits++;
+      if (nails.every(n => n.trimDone >= n.trimNeed)) {
+        game.selected = null;
+        game.stage = 'file';
+      }
+      return true;
+    }
+    return miss();
+  }
+
+  // 工序 2：磨甲片逐指打磨平整（未磨平禁上甲油胶；重复磨已平指判磨过头扣准确度）
+  if (stage === 'file') {
+    if (action === 'file') {
+      game.selected = 'file';
+      return true;
+    }
+    if (action === 'nail') {
+      if (game.selected !== 'file' || !nails.every(n => n.prep >= 1)) return miss();
+      const nail = nails[value];
+      if (!nail) return miss();
+      if (nail.fileDone >= nail.fileNeed) {
+        nail.overFiled = true;
+        nail.fileDone++;
+        nail.fileQuality = Math.max(0.5, (nail.fileQuality || 1) - 0.30);
+        game.prepPenalty += 0.30;
+        return miss();
+      }
+      nail.fileDone++;
+      nail.fileQuality = nail.fileDone / nail.fileNeed;
+      if (nail.fileDone === nail.fileNeed) {
+        nail.prep = 2;
+        nail.irregular = false;
+      }
+      game.hits++;
+      if (nails.every(n => n.fileDone >= n.fileNeed)) {
+        game.selected = null;
+        game.stage = 'gel';
+      }
+      return true;
+    }
+    return miss();
+  }
+
+  // 允许在 decorate 阶段自由切换形制、颜色与尺寸（不记错步）
   if (stage === 'decorate') {
     if (action === 'accessory') {
       if (!ornaments.includes(value)) return miss();
@@ -241,6 +362,10 @@ export function act(game, action, value) {
     }
     if (action === 'gemColorNext') {
       game.gemColor = (game.gemColor + 1) % gemColors.length;
+      return true;
+    }
+    if (action === 'gemColorPage') {
+      game.gemColor = (game.gemColor + 4) % gemColors.length;
       return true;
     }
     if (action === 'nail') {
@@ -266,7 +391,7 @@ export function act(game, action, value) {
     return miss();
   }
 
-  // 上色阶段（必须先完成甲油胶照灯烘干）
+  // 工序 5：上色阶段（必须先完成甲油胶黏合建构甲片并烤灯固化）
   if (stage === 'paint') {
     if (action === 'color') {
       if (!Number.isInteger(value) || value < 0 || value >= inks.length) return miss();
@@ -367,12 +492,12 @@ export function act(game, action, value) {
     return miss();
   }
 
-  // 其余阶段严格按序执行（含照灯硬规则）
+  // 其余阶段严格按序执行：gel(黏合剂) → build(贴建构甲片) → uv(固化) → ... → deliver
   if (action !== stage) return miss();
 
   if (action === 'deliver') {
     if (game.uncuredLayer !== null || game.uvCures !== game.coatLayers ||
-        !nails.every((n, i) => n.cured && !n.wet && matches(n, order[i]))) return miss();
+        !nails.every((n, i) => n.prep === 3 && n.gel && n.built && n.cured && !n.wet && matches(n, order[i]))) return miss();
     game.totalCoatLayers += game.coatLayers;
     game.totalUvCures += game.uvCures;
     game.completed++;
@@ -386,7 +511,7 @@ export function act(game, action, value) {
   }
 
   if (action === 'uv') {
-    if (game.uncuredLayer === null) return miss();
+    if (game.uncuredLayer === null || game.uncuredLayer === 'gel_open') return miss();
     if (game.uncuredLayer === 'color' && hasPendingCatEye(nails, order)) return miss();
     const curedKind = game.uncuredLayer;
     game.uvCures++;
@@ -396,7 +521,7 @@ export function act(game, action, value) {
       n.cured = true;
       n.curedCoats++;
     });
-    if (curedKind === 'gel') {
+    if (curedKind === 'bond') {
       game.stage = 'paint';
       game.selected = null;
     } else if (curedKind === 'color') {
@@ -422,17 +547,24 @@ export function act(game, action, value) {
     return true;
   }
 
+  // 工序 3：甲油胶 = 黏合剂（涂在已修齐磨平的本甲上，准备粘合建构甲片）
   if (action === 'gel') {
-    if (!nails.every(n => n.prep === 3) || game.uncuredLayer !== null) return miss();
+    if (!nails.every(n => n.prep === 2) || game.uncuredLayer !== null) return miss();
     nails.forEach(n => { n.gel = true; n.wet = true; n.cured = false; });
+    game.uncuredLayer = 'gel_open';
+    game.stage = 'build';
+    return true;
+  }
+
+  // 工序 4：贴建构甲片（把建构甲片粘在涂好甲油胶的本甲上，随后必须烤灯固化）
+  if (action === 'build') {
+    if (!nails.every(n => n.prep === 2 && n.gel) || game.uncuredLayer !== 'gel_open') return miss();
+    nails.forEach(n => { n.prep = 3; n.built = true; n.wet = true; n.cured = false; });
     game.coatLayers++;
-    game.uncuredLayer = 'gel';
+    game.uncuredLayer = 'bond';
     game.stage = 'uv';
     return true;
   }
 
-  // clip -> file -> build -> gel
-  nails.forEach(n => { n.prep++; });
-  game.stage = tools[tools.indexOf(action) + 1];
-  return true;
+  return miss();
 }

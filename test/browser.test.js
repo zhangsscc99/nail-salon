@@ -5,10 +5,10 @@ import { once } from 'node:events';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { layout } from '../detail/layout.js';
 import { feedLayout } from '../scenes/feed.js';
-import { levels, makeOrder, ornaments, artStyles } from '../salon.js';
-import { inks, gemSizes, tips, bottleCorePoint, bottleCheckPoint } from '../studio.js';
-import { measureFrame, measureGemRadii } from '../qa/visual.js';
-import { HAND_PROPORTION_TARGETS, measureHandPixels } from '../qa/hand-metrics.js';
+import { levels, makeOrder, makeRawProfile, ornaments, artStyles } from '../salon.js';
+import { inks, gemColors, gemSizes, tips, bottleCorePoint, bottleCheckPoint } from '../studio.js';
+import { measureFrame, measureGemRadii, measurePlacedGemColors, measureIrregularVsSmooth } from '../qa/visual.js';
+import { HAND_PROPORTION_TARGETS, THUMB_PROPORTION_TARGETS, HAND_PROPORTION_HISTORY, measureHandPixels } from '../qa/hand-metrics.js';
 import { chrome } from '../qa/chrome.js';
 
 const FALLBACK_FEED = { left: 56, top: 196, right: 576, bottom: 1170 };
@@ -117,7 +117,12 @@ test('双 DPR（1x/2x）视觉与版式断言、#FDEFF2 底色 ΔE、三档钻�
       writeFileSync(new URL(shotName + '.png', output), Buffer.from(data, 'base64'));
 
       const b = layout(FALLBACK_DETAIL);
-      // 四区版式位置断言：左右两列外沿距屏边 ≤ safeArea+8px、手中心与屏中线偏移 ≤2%、工具栏整条在底部安全区内、热区互不重叠
+      // 四区版式位置与侧栏加大量化断言：左右两列宽度占屏比显著高于旧版 92/720(12.78%)、贴边 ≤8px、手中心偏移 ≤2%、工具栏压底、热区互不重叠
+      const prevSidebarRatio = 92 / 720;
+      const leftRatio = b.accessories[0].w / 720;
+      const rightRatio = b.colors[0].w / 720;
+      assert.ok(leftRatio > prevSidebarRatio + 0.025 && rightRatio > prevSidebarRatio + 0.025, `DPR=${dpr} 两侧栏占屏比应高于旧版`);
+      t.diagnostic(`DPR=${dpr} 侧栏加大量化: 左栏 ${b.accessories[0].w}×${b.accessories[0].h.toFixed(0)}(${(leftRatio * 100).toFixed(2)}%) 右栏 ${b.colors[0].w}×${b.colors[0].h.toFixed(0)}(${(rightRatio * 100).toFixed(2)}%) 改造前 92px(12.78%)`);
       const leftOuter = Math.min(...[...b.accessories, ...b.gemSizes, b.gemColorBtn].map(r => r.x));
       const rightOuter = Math.max(...b.colors.map(r => r.x + r.w));
       assert.ok(leftOuter <= FALLBACK_DETAIL.left + 8, `DPR=${dpr} 左列距左安全区过远`);
@@ -135,8 +140,8 @@ test('双 DPR（1x/2x）视觉与版式断言、#FDEFF2 底色 ΔE、三档钻�
     });
   }
 
-  // 竖屏 390×844 DPR=2 纤细美女手型五项比例硬断言（阈值来源详见 docs/HAND-PROPORTIONS.md）
-  await t.test('竖屏 390×844 DPR=2 纤细手型五项几何比例断言（±10% 容差）', async () => {
+  // 竖屏 390×844 DPR=2 纤细美女手型五项比例收紧硬断言（在 1f93360 基础上继续加细，详见 docs/HAND-PROPORTIONS.md）
+  await t.test('竖屏 390×844 DPR=2 纤细手型五项收紧比例断言（严格优于 1f93360）', async () => {
     await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
     const url = origin + '/';
     await send('Page.navigate', { url });
@@ -149,12 +154,27 @@ test('双 DPR（1x/2x）视觉与版式断言、#FDEFF2 底色 ΔE、三档钻�
       t.diagnostic(`${spec.label}(${key}): 实测=${actual} 目标=${spec.target} [${spec.min}, ${spec.max}] 偏差=${diffPct >= 0 ? '+' : ''}${diffPct.toFixed(1)}%（理由：${spec.reason}）`);
       assert.ok(
         actual >= spec.min && actual <= spec.max,
-        `${spec.label}(${key})=${actual} 超出基准 ${spec.target} ±10% [${spec.min}, ${spec.max}]；理由：${spec.reason}`,
+        `${spec.label}(${key})=${actual} 超出收紧区间 [${spec.min}, ${spec.max}]；理由：${spec.reason}`,
+      );
+    }
+    const r2 = HAND_PROPORTION_HISTORY.round2;
+    assert.ok(report.metrics.handAspectWH < r2.handAspectWH, '手整体宽高比应严格窄于 1f93360');
+    assert.ok(report.metrics.fingerAspect > r2.fingerAspect, '单指长宽比应严格长细于 1f93360');
+    assert.ok(report.metrics.fingerGapRatio > r2.fingerGapRatio, '指缝间隙应严格大于 1f93360');
+    assert.ok(report.metrics.wristToPalm < r2.wristToPalm, '腕宽/掌宽应严格细于 1f93360');
+
+    // 拇指造型五项收紧断言（BRIEF-ROUND2 第 6 节：基部平滑、长度/宽度比例、甲面积/末段指节 0.35–0.50、甲轴与指轴夹角 ≤ 8°）
+    for (const [key, spec] of Object.entries(THUMB_PROPORTION_TARGETS)) {
+      const actual = report.thumbMetrics[key];
+      t.diagnostic(`${spec.label}(${key}): 实测=${actual} 目标=${spec.target} [${spec.min}, ${spec.max}]（理由：${spec.reason}）`);
+      assert.ok(
+        actual >= spec.min && actual <= spec.max,
+        `${spec.label}(${key})=${actual} 超出区间 [${spec.min}, ${spec.max}]；理由：${spec.reason}`,
       );
     }
   });
 
-  // 回到 DPR=2 (360×780) 验证 Feed 截图与三档圆钻实测像素半径比例
+  // 回到 DPR=2 (360×780) 验证三档圆钻像素比例、多色圆钻/爱心钻落钻 ΔE≤8 及不规则本甲渲染差异
   await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 2, mobile: true });
   await t.test('施华洛世奇圆钻大/中/小三档真实渲染像素半径比例 1.6:1.2:1 (±8%)', async () => {
     const radii = await evaluate('(' + measureGemRadii + ')()');
@@ -163,6 +183,30 @@ test('双 DPR（1x/2x）视觉与版式断言、#FDEFF2 底色 ΔE、三档钻�
     t.diagnostic(`实测圆钻像素半径 S=${radii.S.toFixed(2)} M=${radii.M.toFixed(2)} L=${radii.L.toFixed(2)} (M/S=${rMS.toFixed(3)}, L/S=${rLS.toFixed(3)})`);
     assert.ok(Math.abs(rMS - 1.2) / 1.2 <= 0.08, '实测中/小圆钻半径比超容差: ' + rMS);
     assert.ok(Math.abs(rLS - 1.6) / 1.6 <= 0.08, '实测大/小圆钻半径比超容差: ' + rLS);
+  });
+
+  await t.test('圆钻与爱心钻全部 8 色落钻像素 ΔE ≤ 8，且切换颜色确实改变落钻色', async () => {
+    const gemResults = await evaluate('(' + measurePlacedGemColors + ')()');
+    assert.equal(gemResults.length, gemColors.length * 2);
+    for (const shape of ['round', 'heart']) {
+      const group = gemResults.filter(r => r.shape === shape);
+      assert.ok(group.length >= 6, `${shape} 可选颜色数应 ≥ 6`);
+      const maxDe = Math.max(...group.map(r => r.deltaE));
+      t.diagnostic(`${shape} 落钻 ${group.length} 色最大 ΔE=${maxDe.toFixed(2)}`);
+      for (const r of group) {
+        assert.ok(r.deltaE <= MAX_DELTA_E, `${r.shape}[${r.colorIndex} ${r.name}] ΔE=${r.deltaE} > ${MAX_DELTA_E}`);
+      }
+      // 切换不同颜色（如极光白 vs 玫红钻 vs 海洋蓝）落钻像素应显著不同
+      const rgb0 = group[0].rgb, rgb2 = group[2].rgb, rgb7 = group[7].rgb;
+      assert.ok(Math.hypot(rgb0[0] - rgb2[0], rgb0[1] - rgb2[1], rgb0[2] - rgb2[2]) > 40, `${shape} 切换钻色应改变落钻颜色`);
+      assert.ok(Math.hypot(rgb2[0] - rgb7[0], rgb2[1] - rgb7[1], rgb2[2] - rgb7[2]) > 60, `${shape} 切换钻色应改变落钻颜色`);
+    }
+  });
+
+  await t.test('本甲初始不规则（长短不一与缺口）渲染与剪磨平整态存在显著像素差异', async () => {
+    const diff = await evaluate('(' + measureIrregularVsSmooth + ')()');
+    t.diagnostic(`不规则本甲 vs 剪磨平整差异像素=${diff.diffPixels} (${(diff.diffRatio * 100).toFixed(2)}%)`);
+    assert.ok(diff.diffPixels >= 800, '本甲初始不规则渲染差异像素过小，肉眼难以一眼看出需要修');
   });
 
   async function open(path, detail, screenshot) {
@@ -220,11 +264,21 @@ test('双 DPR（1x/2x）视觉与版式断言、#FDEFF2 底色 ΔE、三档钻�
         await tap(b.action); // 接单
         if (!index && !k) {
           await tap(b.ticket);
-          await checkFrame('展开订单与工具选中', ['点指甲剪修甲', inks[0][0], '指甲剪']);
+          await checkFrame('展开订单与工具选中', ['点指甲剪修齐本甲', inks[0][0], '指甲剪']);
           await tap(b.ticket);
         }
-        // clip -> file -> build -> gel -> uv(底胶烘干)
-        for (const ti of [0, 1, 2, 3, 5]) await tap(b.tools[ti]);
+        // 逐指修剪 → 逐指打磨 → 甲油胶黏合 → 贴建构甲片 → UV 烤灯固化
+        await tap(b.tools[0]);
+        for (let ni = 0; ni < 5; ni++) {
+          const prof = makeRawProfile(index, k, ni);
+          for (let r = 0; r < prof.trimNeed; r++) await tap(b.nails[ni]);
+        }
+        await tap(b.tools[1]);
+        for (let ni = 0; ni < 5; ni++) {
+          const prof = makeRawProfile(index, k, ni);
+          for (let r = 0; r < prof.fileNeed; r++) await tap(b.nails[ni]);
+        }
+        for (const ti of [2, 3, 5]) await tap(b.tools[ti]);
         const order = makeOrder(level, k, 0);
         for (const [i, goal] of order.entries()) {
           if (!index && !k && !i) {
@@ -266,30 +320,27 @@ test('双 DPR（1x/2x）视觉与版式断言、#FDEFF2 底色 ΔE、三档钻�
           await tap(b.tools[5]);
         }
 
-        // 钻饰层（若有）+ UV 烘干
+        // 钻饰层（若有）：先选形制 → 再选颜色 → 再选尺寸 + UV 烘干
         if (order.some(n => n.accessory)) {
           let curGemColor = 0;
           for (const [i, goal] of order.entries()) {
             if (!goal.accessory) continue;
             await tap(b.accessories[ornaments.indexOf(goal.accessory.shape)]);
             if (goal.accessory.shape !== 'bow') {
-              await tap(b.gemSizes[gemSizes.indexOf(goal.accessory.size)]);
               const wantColor = goal.accessory.gemColor;
               if (curGemColor !== wantColor) {
                 const curPage = curGemColor >= 4 ? 4 : 0;
                 const wantPage = wantColor >= 4 ? 4 : 0;
                 if (curPage !== wantPage) {
-                  // 切页：点左底换钻色直到跨页
-                  while ((curGemColor >= 4 ? 4 : 0) !== wantPage) {
-                    await tap(b.gemColorBtn);
-                    curGemColor = (curGemColor + 1) % 8;
-                  }
+                  await tap(b.gemColorBtn);
+                  curGemColor = (curGemColor + 4) % 8;
                 }
                 if (curGemColor !== wantColor) {
                   await tap(b.subbar[wantColor - wantPage]);
                   curGemColor = wantColor;
                 }
               }
+              await tap(b.gemSizes[gemSizes.indexOf(goal.accessory.size)]);
             }
             await tap(b.nails[i]);
           }

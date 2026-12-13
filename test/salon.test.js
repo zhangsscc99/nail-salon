@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   createGame, act, tick, levels, stars, makeOrder, ornaments, artStyles,
-  accuracy, CATEYE_ANGLE_TOL, CATEYE_POS_TOL, CATEYE_MIN_PULL,
+  accuracy, prepScore, tools, CATEYE_ANGLE_TOL, CATEYE_POS_TOL, CATEYE_MIN_PULL,
 } from '../salon.js';
 import { inks, gemColors, gemSizes, gemSizeRadii, gemSizeRatios } from '../studio.js';
 
@@ -10,13 +10,33 @@ function ok(g, key, arg) {
   assert.equal(act(g, key, arg), true, g.stage + ' -> ' + key + ' ' + JSON.stringify(arg));
 }
 
+function solvePrep(g, doAct) {
+  // 1. 接单 → 选指甲剪逐指修剪不规则本甲 → 选磨甲片逐指打磨平整 → 涂甲油胶黏合 → 贴建构甲片 → UV 烤灯固化
+  doAct('accept');
+  doAct('clip');
+  g.nails.forEach((n, i) => {
+    for (let k = 0; k < n.trimNeed; k++) doAct('nail', i);
+  });
+  assert.equal(g.stage, 'file');
+  doAct('file');
+  g.nails.forEach((n, i) => {
+    for (let k = 0; k < n.fileNeed; k++) doAct('nail', i);
+  });
+  assert.equal(g.stage, 'gel');
+  doAct('gel');
+  assert.equal(g.stage, 'build');
+  doAct('build');
+  assert.equal(g.stage, 'uv');
+  doAct('uv');
+  assert.equal(g.stage, 'paint');
+  assert.equal(g.coatLayers, 1);
+  assert.equal(g.uvCures, 1);
+}
+
 function solveOrder(g, pace = 0, review = 0) {
   let taps = 0;
   const doAct = (a, v) => { ok(g, a, v); taps++; };
-  // 1. 接单 → 修剪 → 打磨 → 建构 → 甲油胶 → UV 烘干底胶
-  for (const step of ['accept', 'clip', 'file', 'build', 'gel', 'uv']) doAct(step);
-  assert.equal(g.coatLayers, 1);
-  assert.equal(g.uvCures, 1);
+  solvePrep(g, doAct);
 
   // 2. 按颜色分组五指上色
   const colorSet = [...new Set(g.order.map(n => n.color))];
@@ -51,7 +71,7 @@ function solveOrder(g, pace = 0, review = 0) {
     assert.equal(g.uvCures, g.coatLayers);
   }
 
-  // 6. 若含钻饰/蝴蝶结：选形制+尺寸档+钻色贴饰后必须 UV 烘干
+  // 6. 若含钻饰/蝴蝶结：先选形制 → 再选颜色 → 再选尺寸，贴饰后必须 UV 烘干
   if (g.stage === 'decorate') {
     const orderIdx = [0, 1, 2, 3, 4].filter(i => g.order[i].accessory);
     orderIdx.sort((a, b) => {
@@ -62,8 +82,8 @@ function solveOrder(g, pace = 0, review = 0) {
       const want = g.order[i].accessory;
       if (g.selected !== want.shape) doAct('accessory', want.shape);
       if (want.shape !== 'bow') {
-        if (g.gemSize !== want.size) doAct('gemSize', want.size);
         if (g.gemColor !== want.gemColor) doAct('gemColor', want.gemColor);
+        if (g.gemSize !== want.size) doAct('gemSize', want.size);
       }
       doAct('nail', i);
     }
@@ -114,8 +134,97 @@ test('五关难度曲线：纯色→跳色→法式闪粉→带钻→猫眼混�
   assert.ok(prevAccCount >= 3, '高关配饰应涵盖三形制');
 });
 
-test('钻饰色库、三形制与大/中/小三档尺寸比例断言（1.6:1.2:1 ±8%）', () => {
-  assert.equal(gemColors.length, 8, '实拍钻饰色库应含 8 色');
+test('本甲初始不规则、关卡越高越乱，以及 剪→磨→甲油胶黏合→建构甲片→烤灯固化 严格顺序拦截与剪磨到位度进准确度', () => {
+  assert.deepEqual(tools, ['clip', 'file', 'gel', 'build', 'magnet', 'uv']);
+  // 1. 初始本甲不规则：长短不一、带缺口、关卡越高越乱
+  const g0 = createGame(0, 0);
+  const g4 = createGame(4, 0);
+  for (const g of [g0, g4]) {
+    assert.equal(g.nails.length, 5);
+    const lens = g.nails.map(n => n.rawLength);
+    assert.ok(Math.max(...lens) - Math.min(...lens) >= 0.30, '初始五片本甲应明显长短不一');
+    for (const n of g.nails) {
+      assert.equal(n.prep, 0);
+      assert.equal(n.irregular, true);
+      assert.ok(n.notches.length >= 2, '每片本甲应有缺口/毛边');
+      assert.ok(n.trimNeed >= 1);
+    }
+  }
+  const lv0Trims = g0.nails.reduce((s, n) => s + n.trimNeed, 0);
+  const lv4Trims = g4.nails.reduce((s, n) => s + n.trimNeed, 0);
+  const lv0Notches = g0.nails.reduce((s, n) => s + n.notches.length, 0);
+  const lv4Notches = g4.nails.reduce((s, n) => s + n.notches.length, 0);
+  assert.ok(lv4Trims > lv0Trims, '高关严重过长需修剪次数应多于首关');
+  assert.ok(lv4Notches > lv0Notches, '高关缺口数应多于首关');
+
+  // 2. 跳步直接失败 & 剪过头 / 剪不齐 / 磨过头 全部进准确度评分
+  const g = createGame(0, 0);
+  ok(g, 'accept');
+  assert.equal(g.stage, 'clip');
+  // 未选指甲剪点指甲、未修剪直接磨甲/甲油胶/建构甲/烤灯/上色/交付 → 全部失败
+  assert.equal(act(g, 'nail', 0), false);
+  assert.equal(act(g, 'file'), false);
+  assert.equal(act(g, 'gel'), false);
+  assert.equal(act(g, 'build'), false);
+  assert.equal(act(g, 'uv'), false);
+  assert.equal(act(g, 'color', 0), false);
+  assert.equal(act(g, 'deliver'), false);
+
+  ok(g, 'clip');
+  ok(g, 'nail', 0);
+  // 剪不齐（只剪了 1 指）尝试跳去磨甲片 → 失败
+  assert.equal(act(g, 'file'), false, '剪不齐不能跳去磨甲片');
+  // 剪过头（重复剪已经修齐的指 0）→ 失败且 clipQuality 与准确度下降
+  const accBeforeOverClip = accuracy(g);
+  assert.equal(act(g, 'nail', 0), false, '重复剪已修齐本甲应判剪过头失败');
+  assert.equal(g.nails[0].overClipped, true);
+  assert.ok(g.nails[0].clipQuality < 1);
+  assert.ok(accuracy(g) < accBeforeOverClip, '剪过头必须降低准确度');
+  for (let i = 1; i < 5; i++) ok(g, 'nail', i);
+  assert.equal(g.stage, 'file');
+
+  // 未打磨平整直接上甲油胶/建构甲/烤灯/上色 → 失败
+  assert.equal(act(g, 'gel'), false);
+  assert.equal(act(g, 'build'), false);
+  assert.equal(act(g, 'uv'), false);
+  assert.equal(act(g, 'color', 0), false);
+  ok(g, 'file');
+  ok(g, 'nail', 0);
+  // 磨不够平（仅磨 1 指）尝试上甲油胶 → 失败
+  assert.equal(act(g, 'gel'), false, '未全部磨平不能上甲油胶');
+  // 磨过头 → 失败且准确度下降
+  const accBeforeOverFile = accuracy(g);
+  assert.equal(act(g, 'nail', 0), false, '重复磨已平整本甲应判磨过头失败');
+  assert.equal(g.nails[0].overFiled, true);
+  assert.ok(accuracy(g) < accBeforeOverFile, '磨过头必须降低准确度');
+  for (let i = 1; i < 5; i++) ok(g, 'nail', i);
+  assert.equal(g.stage, 'gel');
+  assert.ok(g.nails.every(n => !n.irregular && n.prep === 2));
+  const ps = prepScore(g.nails);
+  assert.ok(ps.clipAvg < 1 && ps.fileAvg < 1, '存在过剪过磨时剪磨到位度均值应小于 1');
+
+  // 3. 甲油胶 = 黏合剂：必须先涂甲油胶 → 再贴建构甲片 → 再烤灯固化；未固化不许上色/贴钻/交付
+  assert.equal(act(g, 'build'), false, '未涂甲油胶黏合剂不许直接贴建构甲片');
+  assert.equal(act(g, 'uv'), false);
+  assert.equal(act(g, 'color', 0), false);
+  ok(g, 'gel');
+  assert.equal(g.stage, 'build');
+  assert.equal(act(g, 'uv'), false, '仅涂甲油胶未贴建构甲片不许提前烤灯');
+  assert.equal(act(g, 'color', 0), false, '未贴建构甲片不许上色');
+  ok(g, 'build');
+  assert.equal(g.stage, 'uv');
+  assert.equal(g.uncuredLayer, 'bond');
+  assert.equal(act(g, 'color', g.order[0].color), false, '建构甲片未烤灯固化不许上色');
+  assert.equal(act(g, 'accessory', 'round'), false, '建构甲片未烤灯固化不许贴钻');
+  assert.equal(act(g, 'deliver'), false, '建构甲片未烤灯固化不许交付');
+  ok(g, 'uv');
+  assert.equal(g.stage, 'paint');
+  assert.equal(g.uvCures, 1);
+  assert.ok(g.nails.every(n => n.prep === 3 && n.gel && n.built && n.cured && !n.wet));
+});
+
+test('钻饰色库（圆钻与爱心钻各 8 色 ≥6）、形制→颜色→尺寸交互与色号/尺寸准确度断言', () => {
+  assert.ok(gemColors.length >= 6 && gemColors.length === 8, '实拍钻饰色库应含 8 色（≥6）');
   for (const [name, base, light, dark, fire] of gemColors) {
     assert.ok(name.length > 0);
     for (const hex of [base, light, dark, fire]) assert.match(hex, /^#[0-9a-f]{6}$/i);
@@ -129,32 +238,60 @@ test('钻饰色库、三形制与大/中/小三档尺寸比例断言（1.6:1.2:1
   assert.ok(Math.abs(ratioLS - 1.6) / 1.6 <= 0.08, '大/小半径比超 ±8% 容差: ' + ratioLS);
   assert.deepEqual(gemSizeRatios, { S: 1.0, M: 1.2, L: 1.6 });
 
-  // 验证三种形制、三档尺寸、8 种钻色均可在 decorate 阶段选中，且尺寸档参与准确度评分
+  // 验证圆钻与爱心钻各自均可选全部 8 色与三档尺寸，且色号与尺寸共同参与准确度
   const g = createGame(3, 0);
-  for (const step of ['accept', 'clip', 'file', 'build', 'gel', 'uv']) ok(g, step);
+  solvePrep(g, (a, v) => ok(g, a, v));
   for (const c of new Set(g.order.map(n => n.color))) {
     ok(g, 'color', c);
     g.order.forEach((goal, i) => { if (goal.color === c) ok(g, 'nail', i); });
   }
   ok(g, 'uv');
   assert.equal(g.stage, 'decorate');
-  for (const kind of ornaments) { ok(g, 'accessory', kind); assert.equal(g.selected, kind); }
-  for (const sz of gemSizes) { ok(g, 'gemSize', sz); assert.equal(g.gemSize, sz); }
-  for (let ci = 0; ci < gemColors.length; ci++) { ok(g, 'gemColor', ci); assert.equal(g.gemColor, ci); }
+  for (const shape of ['round', 'heart']) {
+    ok(g, 'accessory', shape);
+    assert.equal(g.selected, shape);
+    for (let ci = 0; ci < gemColors.length; ci++) {
+      ok(g, 'gemColor', ci);
+      assert.equal(g.gemColor, ci);
+    }
+    for (const sz of gemSizes) {
+      ok(g, 'gemSize', sz);
+      assert.equal(g.gemSize, sz);
+    }
+  }
+  ok(g, 'accessory', 'bow');
+  assert.equal(g.selected, 'bow');
 
-  // 找到一颗大圆钻目标，故意选小号 S 贴上 → 失败且准确度下降
+  // 1) 圆钻：选错尺寸档 → 失败且准确度下降；选错色号 → 失败且准确度下降；选对后落钻与目标一致
   const bigIdx = g.order.findIndex(n => n.accessory && n.accessory.shape === 'round' && n.accessory.size === 'L');
   assert.ok(bigIdx >= 0);
   const want = g.order[bigIdx].accessory;
-  const accBefore = accuracy(g);
+  const accBeforeSize = accuracy(g);
   ok(g, 'accessory', 'round');
   ok(g, 'gemColor', want.gemColor);
   ok(g, 'gemSize', 'S');
   assert.equal(act(g, 'nail', bigIdx), false, '选错尺寸档贴钻必须判失败');
-  assert.ok(accuracy(g) < accBefore, '选错尺寸档必须降低准确度评分');
+  assert.ok(accuracy(g) < accBeforeSize, '选错尺寸档必须降低准确度评分');
+  const accBeforeColor = accuracy(g);
   ok(g, 'gemSize', 'L');
+  ok(g, 'gemColor', (want.gemColor + 1) % gemColors.length);
+  assert.equal(act(g, 'nail', bigIdx), false, '选错钻色贴圆钻必须判失败');
+  assert.ok(accuracy(g) < accBeforeColor, '选错钻色必须降低准确度评分');
+  ok(g, 'gemColor', want.gemColor);
   ok(g, 'nail', bigIdx);
   assert.deepEqual(g.nails[bigIdx].accessory, want);
+
+  // 2) 爱心钻：先选形制 → 选错颜色失败 → 切换正确颜色后成功落钻
+  const heartIdx = g.order.findIndex(n => n.accessory && n.accessory.shape === 'heart');
+  assert.ok(heartIdx >= 0);
+  const wantHeart = g.order[heartIdx].accessory;
+  ok(g, 'accessory', 'heart');
+  ok(g, 'gemColor', (wantHeart.gemColor + 2) % gemColors.length);
+  ok(g, 'gemSize', wantHeart.size);
+  assert.equal(act(g, 'nail', heartIdx), false, '选错颜色贴爱心钻必须判失败');
+  ok(g, 'gemColor', wantHeart.gemColor);
+  ok(g, 'nail', heartIdx);
+  assert.deepEqual(g.nails[heartIdx].accessory, wantHeart);
 });
 
 test('所有关卡、试色与单号生成五片合法目标，覆盖全部 9 款甲油色与全部款式', () => {
@@ -189,13 +326,20 @@ test('所有关卡、试色与单号生成五片合法目标，覆盖全部 9 �
   }
 });
 
-test('照灯硬规则：每次上甲油胶、涂色、上款、贴钻后未烘干均不可叠层或交付，照灯次数与涂层数 1:1 一致', () => {
-  const g = createGame(4, 0); // 第 5 关：底胶 + 涂色(含猫眼) + 图案 + 钻饰 = 4 涂层 / 4 照灯
-  for (const s of ['accept', 'clip', 'file', 'build', 'gel']) ok(g, s);
+test('照灯硬规则：每次甲油胶黏合建构甲片、涂色、上款、贴钻后未固化均不可叠层或交付，照灯次数与涂层数 1:1 一致', () => {
+  const g = createGame(4, 0); // 第 5 关：黏合甲片 + 涂色(含猫眼) + 图案 + 钻饰 = 4 涂层 / 4 照灯
+  ok(g, 'accept');
+  ok(g, 'clip');
+  g.nails.forEach((n, i) => { for (let k = 0; k < n.trimNeed; k++) ok(g, 'nail', i); });
+  ok(g, 'file');
+  g.nails.forEach((n, i) => { for (let k = 0; k < n.fileNeed; k++) ok(g, 'nail', i); });
+  ok(g, 'gel');
+  assert.equal(act(g, 'uv'), false, '未贴建构甲片前不可烤灯');
+  ok(g, 'build');
   assert.equal(g.coatLayers, 1);
   assert.equal(g.uvCures, 0);
-  assert.equal(g.uncuredLayer, 'gel');
-  // 甲油胶未烘干不能选色、上色、交付
+  assert.equal(g.uncuredLayer, 'bond');
+  // 甲片未固化不能选色、上色、交付
   assert.equal(act(g, 'color', g.order[0].color), false);
   assert.equal(act(g, 'nail', 0), false);
   assert.equal(act(g, 'deliver'), false);
@@ -244,8 +388,8 @@ test('照灯硬规则：每次上甲油胶、涂色、上款、贴钻后未烘�
     if (!goal.accessory) return;
     ok(g, 'accessory', goal.accessory.shape);
     if (goal.accessory.shape !== 'bow') {
-      ok(g, 'gemSize', goal.accessory.size);
       ok(g, 'gemColor', goal.accessory.gemColor);
+      ok(g, 'gemSize', goal.accessory.size);
     }
     ok(g, 'nail', i);
   });
@@ -261,7 +405,7 @@ test('照灯硬规则：每次上甲油胶、涂色、上款、贴钻后未烘�
 
 test('猫眼与磁铁：光带未形成、方向超容差、位置超容差均判不合规，合规拉带后放行照灯', () => {
   const g = createGame(4, 0);
-  for (const s of ['accept', 'clip', 'file', 'build', 'gel', 'uv']) ok(g, s);
+  solvePrep(g, (a, v) => ok(g, a, v));
   for (const c of new Set(g.order.map(n => n.color))) {
     ok(g, 'color', c);
     g.order.forEach((goal, i) => { if (goal.color === c) ok(g, 'nail', i); });
@@ -288,20 +432,26 @@ test('猫眼与磁铁：光带未形成、方向超容差、位置超容差均�
   assert.equal(g.stage, 'uv');
 });
 
-test('首关新手模拟（每步 3 秒 + 读图 5 秒 + 每单 1 错步）仍可达两星', () => {
+test('首关新手模拟（每步 2.4 秒 + 读图 5 秒 + 每单 1 错步）仍可达两星', () => {
   const g = createGame(0, 0);
   for (let i = 0; i < 2; i++) {
-    for (const s of ['accept', 'clip', 'file', 'build', 'gel']) ok(g, s);
-    // 模拟新手未烘干就误点颜色（1 次错步）
+    ok(g, 'accept');
+    ok(g, 'clip');
+    for (let n = 0; n < 5; n++) ok(g, 'nail', n);
+    ok(g, 'file');
+    for (let n = 0; n < 5; n++) ok(g, 'nail', n);
+    ok(g, 'gel');
+    ok(g, 'build');
+    // 模拟新手未固化就误点颜色（1 次错步）
     assert.equal(act(g, 'color', g.order[0].color), false);
     ok(g, 'uv');
     ok(g, 'color', g.order[0].color);
     for (let n = 0; n < 5; n++) ok(g, 'nail', n);
     ok(g, 'uv');
-    tick(g, 14 * 3 + 5);
+    tick(g, 24 * 2.4 + 5);
     ok(g, 'deliver');
   }
-  assert.equal(g.elapsed, 94);
+  assert.ok(Math.abs(g.elapsed - 125.2) < 1e-6);
   assert.equal(g.rating, 2);
 });
 
@@ -309,8 +459,9 @@ test('全部 5 关最优路径耗时 ≤ 时限 × 70%，照灯数与涂层数�
   const g = createGame(0, 0);
   for (const [index, level] of levels.entries()) {
     assert.equal(g.index, index);
-    for (let i = 0; i < level.targetOrders; i++) solveOrder(g, 0.55, 2);
-    assert.ok(g.elapsed <= level.timeLimit * 0.7, `第 ${index + 1} 关耗时 ${g.elapsed}s > 70% (${level.timeLimit * 0.7}s)`);
+    let totalTaps = 0;
+    for (let i = 0; i < level.targetOrders; i++) totalTaps += solveOrder(g, 0.55, 2);
+    assert.ok(g.elapsed <= level.timeLimit * 0.7, `第 ${index + 1} 关耗时 ${g.elapsed.toFixed(2)}s (${totalTaps}步) > 70% (${(level.timeLimit * 0.7).toFixed(2)}s)`);
     assert.equal(g.totalUvCures, g.totalCoatLayers, '全关总照灯次数必须等于总涂层数');
     assert.equal(g.stage, 'won');
     assert.equal(g.rating, 3);
@@ -338,21 +489,21 @@ test('订单数、速度（剩余时间）、准确度增加均不降星，每�
   }
 });
 
-test('末关三星只接受零错步且用时不超过 60 秒，限时前仍能一星', () => {
+test('末关三星只接受零错步且用时不超过 82.8 秒，限时前仍能一星', () => {
   const l = levels.at(-1);
-  assert.equal(stars(l, 3, 60, 1), 3);
-  assert.equal(stars(l, 3, 60.1, 1), 2);
+  assert.equal(stars(l, 3, 82.8, 1), 3);
+  assert.equal(stars(l, 3, 82.9, 1), 2);
   assert.equal(stars(l, 3, 0, 0.999), 2);
   const g = createGame(4);
-  solveOrder(g); solveOrder(g); solveOrder(g, 0, 99.9);
+  solveOrder(g); solveOrder(g); solveOrder(g, 0, l.timeLimit - 0.1);
   assert.equal(g.rating, 1);
 });
 
-test('交付复位五指和涂层状态，下一单仍计时，超时锁定且重试不跳关', () => {
+test('交付复位五指为新一单不规则本甲和零涂层状态，下一单仍计时，超时锁定且重试不跳关', () => {
   const g = createGame(4);
   const original = g.order;
   solveOrder(g);
-  assert.deepEqual(g.nails, createGame(4).nails);
+  assert.ok(g.nails.every(n => n.prep === 0 && n.irregular && n.trimDone === 0 && n.fileDone === 0 && !n.gel && !n.built && n.color === null && !n.cured));
   assert.equal(g.coatLayers, 0);
   assert.equal(g.uvCures, 0);
   assert.equal(g.uncuredLayer, null);

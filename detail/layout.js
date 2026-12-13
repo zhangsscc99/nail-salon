@@ -51,14 +51,15 @@ export function layout(box) {
   const workH = workBottom - workTop;
   const cy = (workTop + workBottom) / 2;
 
-  // 4. 右侧甲油瓶列（9 瓶）：高 ≥ 792 时单列 9 瓶紧贴右边缘；极矮容器自适应 2 列贴右边缘
+  // 4. 右侧甲油瓶列（9 瓶）：第二轮整体放大侧栏宽（最高 116px，占 720 屏宽 16.11%，较旧版 92px/12.78% 提升 +26.1%）
+  //    高 ≥ 792 时单列 9 瓶紧贴右边缘；极矮容器自适应 2 列贴右边缘
   const count = inks.length;
   const singleRightCol = workH >= count * 88;
-  const colW = singleRightCol ? Math.min(92, Math.max(88, Math.floor((w - 420) / 2))) : 88;
+  const colW = singleRightCol ? Math.min(116, Math.max(88, Math.floor((w - 392) / 2))) : 88;
   let colors;
   let rightOccupied;
   if (singleRightCol) {
-    const rowH = Math.min(106, workH / count);
+    const rowH = Math.min(112, workH / count);
     const gridTop = cy - (rowH * count) / 2;
     const colX = box.right - colW;
     colors = Array.from({ length: count }, (_, i) => ({
@@ -84,10 +85,10 @@ export function layout(box) {
     rightOccupied = colW * 2;
   }
 
-  // 5. 左侧钻饰与配饰列：紧贴左边缘（外沿 = box.left）
-  //    3 形制（圆钻/爱心/蝴蝶结）+ 3 尺寸档（小/中/大）+ 1 钻色切换 = 7 格
+  // 5. 左侧钻饰与配饰列：同步放大至 leftW = colW，紧贴左边缘（外沿 = box.left）
+  //    交互排布严格遵循「先选形制（圆钻/爱心/蝴蝶结）→ 再选钻色（8 色翻页）→ 再选尺寸（小/中/大）」共 7 格
   const leftW = colW;
-  const leftTotal = ornaments.length + gemSizes.length + 1; // 7
+  const leftTotal = ornaments.length + 1 + gemSizes.length; // 7
   const leftFitsSingle = workH >= leftTotal * 88;
   let accessories;
   let sizeBoxes;
@@ -95,11 +96,11 @@ export function layout(box) {
   let leftOccupied = leftW;
 
   if (leftFitsSingle) {
-    const rowH = Math.min(104, workH / leftTotal);
+    const rowH = Math.min(130, workH / leftTotal);
     const startY = cy - (rowH * leftTotal) / 2;
     accessories = ornaments.map((_, i) => ({ x: box.left, y: startY + i * rowH, w: leftW, h: rowH }));
-    sizeBoxes = gemSizes.map((_, i) => ({ x: box.left, y: startY + (ornaments.length + i) * rowH, w: leftW, h: rowH }));
-    gemColorBtn = { x: box.left, y: startY + (ornaments.length + gemSizes.length) * rowH, w: leftW, h: rowH };
+    gemColorBtn = { x: box.left, y: startY + ornaments.length * rowH, w: leftW, h: rowH };
+    sizeBoxes = gemSizes.map((_, i) => ({ x: box.left, y: startY + (ornaments.length + 1 + i) * rowH, w: leftW, h: rowH }));
   } else {
     // 极矮容器回退：左外列排 3 形制 + 钻色，尺寸档尽量排在左内列（若宽度允许）
     const accCount = ornaments.length + 1;
@@ -129,7 +130,7 @@ export function layout(box) {
   let handTop = workTop;
   if (subBarFits) {
     const subH = 88;
-    const subW = Math.min(112, Math.floor((handW - 8) / artStyles.length));
+    const subW = Math.min(114, Math.floor((handW - 8) / artStyles.length));
     const totalSubW = subW * artStyles.length;
     const subX0 = hx - totalSubW / 2;
     subbar = Array.from({ length: artStyles.length }, (_, i) => ({
@@ -141,13 +142,13 @@ export function layout(box) {
     handTop = workTop + subH + 6;
   }
 
-  // 8. 手模比例与五甲 88×88 命中区（完全落在中央走廊内、互不重叠、精准包裹实际甲心）
+  // 8. 手模比例与五甲 88×88 命中区（适配第三轮更修长手型，完全落在中央走廊内、互不重叠、精准包裹实际甲心）
   const handAreaH = workBottom - handTop;
-  const scale = Math.max(0.57, Math.min((handW - 12) / 336, (handAreaH - 12) / 536, 1.12));
+  const scale = Math.max(0.57, Math.min((handW - 14) / 308, (handAreaH - 12) / 576, 1.10));
   const midOff = tips[2][1] * scale;
   const minHy = handTop + 88 - midOff;
   const idealHy = (handTop + workBottom) / 2 - 216 * scale;
-  const maxHy = workBottom - Math.max(494 * scale, (tips[0][1] * scale) + 44);
+  const maxHy = workBottom - Math.max(506 * scale, (tips[0][1] * scale) + 44);
   const y = Math.max(minHy, Math.min(idealHy, Math.max(minHy, maxHy)));
 
   const ty = tips.map(t => y + t[1] * scale);
