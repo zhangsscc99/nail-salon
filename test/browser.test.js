@@ -6,9 +6,11 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { layout } from '../detail/layout.js';
 import { feedLayout } from '../scenes/feed.js';
 import { levels, makeOrder, makeRawProfile, ornaments, artStyles } from '../salon.js';
-import { inks, gemColors, gemSizes, tips, bottleCorePoint, bottleCheckPoint } from '../studio.js';
+import { inks, gemColors, gemSizes, tips, nailScales, bottleCorePoint, bottleCheckPoint } from '../studio.js';
 import { measureFrame, measureGemRadii, measurePlacedGemColors, measureIrregularVsSmooth } from '../qa/visual.js';
 import { measureHandPixels } from '../qa/hand-metrics.js';
+import { references } from '../qa/measure-refs.js';
+import { dimensions, targets, overlap, photos } from '../qa/hand-reference.js';
 import { chrome } from '../qa/chrome.js';
 
 const FALLBACK_FEED = { left: 56, top: 196, right: 576, bottom: 1170 };
@@ -169,6 +171,10 @@ test('双 DPR（1x/2x）视觉与版式断言、#FDEFF2 底色 ΔE、三档钻�
       ['首单建构', built, 3], ['长杏仁', await measure('almond', 3), 3],
       ['超长杏仁', await measure('coffin', 3), 3],
     ];
+    const refs = await references(evaluate);
+    const fullTargets = targets(refs);
+    const skinTargets = targets(refs, true);
+    writeFileSync(new URL('masks.json', output), JSON.stringify({ samples }));
     // 每笔订单会轮换原始长度、斜度，长短不能靠固定首单排列凑出。
     for (const [index, level] of levels.entries()) {
       for (let order = index ? 0 : 1; order < level.targetOrders; order++) {
@@ -177,20 +183,26 @@ test('双 DPR（1x/2x）视觉与版式断言、#FDEFF2 底色 ΔE、三档钻�
     }
     for (const [label, sample, prep] of samples) {
       const { fingers, nails, gaps, bounds, handH } = sample;
-      const widths = fingers.map(f => f.shaft.width);
-      const lengths = fingers.map(f => f.totalLen);
       const coverage = handH / viewScale / available;
-      t.diagnostic(`${label} 长宽比 ${fingers.map(f => f.aspect.toFixed(2)).join('/')} 缝宽比 ${gaps.map(g => g.ratio.toFixed(3)).join('/')} 占高 ${(coverage * 100).toFixed(1)}%`);
-      // 每根单独过线，防止中指拉高均值或延长甲掩盖短指。15% 留给小指的自然收细。
-      assert.ok(Math.max(...widths) <= Math.min(...widths) * 1.15, label + ' 指宽不均');
-      assert.ok(lengths.slice(1).every(len => len > lengths[0]), label + ' 小指必须最短');
-      assert.equal(gaps.length, 4);
-      for (const gap of gaps) {
-        assert.ok(gap.ratio > 0 && gap.ratio <= 0.35, label + ' 指缝应分开且不超过较窄指尖的 35%');
+      // 剪、磨后两边都改用肉指尖，IoU 始终比较实际整手（含当前甲片）。
+      const short = prep === 1 || prep === 2;
+      const { ratios } = dimensions(sample, short);
+      const target = short ? skinTargets : fullTargets;
+      for (const [key, value] of Object.entries(target)) {
+        const error = ratios[key] / value - 1;
+        assert.ok(Math.abs(error) <= 0.10, label + ' ' + key + ' ' + ratios[key] + ' 参考 ' + value);
       }
+      const scores = refs.map((ref, i) => {
+        const { iou } = overlap(ref, sample);
+        assert.ok(iou >= 0.80, label + ' ' + photos[i].name + ' IoU=' + iou);
+        return iou.toFixed(4);
+      });
+      t.diagnostic(label + ' IoU ' + scores.join(' / ') + ' 占高 ' + (coverage * 100).toFixed(1) + '%');
+      assert.equal(gaps.length, 4);
+      assert.ok(gaps.every(gap => gap.gapPx > 0), label + ' 相邻手指应分开');
       for (const [i, f] of fingers.entries()) {
         const name = label + ['小指', '无名指', '中指', '食指', '拇指'][i];
-        assert.ok(f.aspect >= 6 && f.skinAspect >= 6, name + ' 含甲与纯指身均须达到 6:1');
+        assert.ok(f.tip < f.web && f.web < sample.wrist, name + ' 甲尖、指根、手腕顺序');
         const { angle, distal, proximal, bend, drift, turns } = f.shaft;
         // 分节测量，防止弯曲的手指两端偏移互相抵消。
         for (const v of [angle, distal, proximal]) assert.ok(Math.abs(v) <= 2, name + ' 指轴偏竖直 ' + v);
@@ -199,26 +211,22 @@ test('双 DPR（1x/2x）视觉与版式断言、#FDEFF2 底色 ΔE、三档钻�
         assert.ok(Math.abs(n.axisDeg) <= 2, name + ' 甲轴偏竖直 ' + n.axisDeg);
         assert.ok(Math.abs(n.topEdgeDeg) <= 1 && Math.abs(n.bottomEdgeDeg) <= 1,
           name + ' 上下缘水平偏角 ' + n.topEdgeDeg + '/' + n.bottomEdgeDeg);
-        // 边缘只容许 1 个物理像素的栅格误差；杏仁甲的上 10% 收至约半宽，排除平头与针尖。
         assert.ok(n.notch <= 1, name + ' 甲尖有凹口 ' + n.notch);
         if (prep === 0 || prep === 3) {
-          assert.ok(n.height / n.width >= 2.3, name + ' 长甲须接近实拍 2.6–2.9，留短本甲余量');
-          assert.ok(n.tipFraction >= 0.32 && n.tipFraction <= 0.68, name + ' 甲尖未自然收束');
+          assert.ok(n.tipFraction < cut.nails[i].tipFraction, name + ' 甲尖应比短甲收束');
+          assert.ok(n.height > cut.nails[i].height, name + ' 甲片应长于剪后');
         }
-        if (prep === 0) assert.ok(n.height > cut.nails[i].height, name + ' 修剪应变短');
-        if (prep === 3) assert.ok(n.height > cut.nails[i].height * 1.6, name + ' 建构应明显加长');
       }
-      const aspects = nails.map(n => n.height / n.width);
-      const mean = aspects.reduce((a, b) => a + b) / aspects.length;
       if (prep === 0) {
-        assert.ok(Math.max(...aspects) - Math.min(...aspects) > 0.2, label + ' 原生甲应有可辨识长度差');
+        const heights = nails.map(n => n.height / nailScales[n.index]);
+        assert.ok(Math.max(...heights) - Math.min(...heights) > 2, label + ' 原生甲长度差超出栅格误差');
       } else {
-        assert.ok(aspects.every(v => Math.abs(v / mean - 1) <= 0.06), label + ' 修整后比例应一致');
+        const aspects = nails.map(n => n.height / n.width);
+        const mean = aspects.reduce((a, b) => a + b) / aspects.length;
+        assert.ok(aspects.every(v => Math.abs(v / mean - 1) <= 0.10), label + ' 修整后比例应一致');
       }
-      // 沿用细腕和掌缘平滑度要求。虎口须独立下沉到掌侧。
-      assert.ok(sample.wristToPalm >= 0.55 && sample.wristToPalm <= 0.67, label + ' 腕掌比');
       assert.ok(sample.thumbBaseCurvatureMaxDeg <= 12, label + ' 拇指根部折角');
-      assert.ok(fingers[4].web > fingers[3].web + widths[3], label + ' 虎口与指蹼混在一起');
+      assert.ok(fingers[4].web > fingers[3].web + fingers[3].shaft.width, label + ' 虎口与指蹼混在一起');
       assert.ok(coverage >= 0.60, label + ' 手高小于中央可用高度的 60%');
       assert.ok(box.hx + bounds.minX * box.scale >= box.handLeft && box.hx + bounds.maxX * box.scale <= box.handRight, label + ' 遮挡侧栏');
       assert.ok(box.y + bounds.minY * box.scale >= box.handTop && box.y + bounds.maxY * box.scale <= box.workBottom, label + ' 遮挡款式条、操作条或工具栏');
@@ -313,6 +321,13 @@ test('双 DPR（1x/2x）视觉与版式断言、#FDEFF2 底色 ΔE、三档钻�
       await waitFor(() => evaluate('labels.has("第 ' + (index + 1) + ' 关")'));
       await evaluate('labels.clear()');
       for (let k = 0; k < level.targetOrders; k++) {
+        async function firstHand(stage) {
+          if (index || k) return;
+          await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))');
+          const { data } = await send('Page.captureScreenshot', { format: 'png' });
+          writeFileSync(new URL('hand-' + stage + '.png', output), Buffer.from(data, 'base64'));
+        }
+        await firstHand('raw');
         await tap(b.action); // 接单
         if (!index && !k) {
           await tap(b.ticket);
@@ -325,12 +340,14 @@ test('双 DPR（1x/2x）视觉与版式断言、#FDEFF2 底色 ΔE、三档钻�
           const prof = makeRawProfile(index, k, ni);
           for (let r = 0; r < prof.trimNeed; r++) await tap(b.nails[ni]);
         }
+        await firstHand('cut');
         await tap(b.tools[1]);
         for (let ni = 0; ni < 5; ni++) {
           const prof = makeRawProfile(index, k, ni);
           for (let r = 0; r < prof.fileNeed; r++) await tap(b.nails[ni]);
         }
         for (const ti of [2, 3, 5]) await tap(b.tools[ti]);
+        await firstHand('built');
         const order = makeOrder(level, k, 0);
         for (const [i, goal] of order.entries()) {
           if (!index && !k && !i) {

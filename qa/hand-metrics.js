@@ -199,32 +199,6 @@ export async function measureHandPixels(scale = 1.0, shapeName = 'almond', prep 
 
   const nailMetrics = [0, 1, 2, 3, 4].map(measureNailMetrics);
 
-  // 4. 腕宽 / 掌宽：
-  // 掌骨段掌宽：指蹼下方 [maxWeb + 4% handH, maxWeb + 10% handH] 中主掌体的最大宽度（不含分离拇指）
-  // 手腕最窄宽：手底部上方 [minY + 80% handH, maxY - 2% handH] 区间内的最小整行宽度
-  const maxWeb = Math.max(...webs.slice(0, 3));
-  let palmW = 0;
-  const palmY0 = Math.round(maxWeb + handH * 0.04);
-  const palmY1 = Math.round(maxWeb + handH * 0.10);
-  for (let y = palmY0; y <= palmY1; y++) {
-    const spans = allSpans[y] || [];
-    if (!spans.length) continue;
-    // 取包含中指中心线附近的主掌体 span（若拇指与掌体分离则自动排除拇指）
-    const mainSpan = spans.reduce((best, s) => ((s[1] - s[0]) > (best[1] - best[0]) ? s : best), spans[0]);
-    const w = mainSpan[1] - mainSpan[0] + 1;
-    palmW = Math.max(palmW, w);
-  }
-
-  let wristW = Infinity;
-  const wristY0 = Math.round(minY + handH * 0.80);
-  const wristY1 = Math.round(maxY - Math.max(4, handH * 0.02));
-  for (let y = wristY0; y <= wristY1; y++) {
-    const spans = allSpans[y] || [];
-    if (!spans.length) continue;
-    const w = spans[spans.length - 1][1] - spans[0][0] + 1;
-    wristW = Math.min(wristW, w);
-  }
-
   // 5. 拇指外缘与掌缘连接平滑度：在手腕/右侧大鱼际至拇指中段区间沿右外轮廓等距采样，计算相邻线段切向角突变最大值
   const curvePts = [];
   const curveStep = Math.max(6, Math.round(12 * scale));
@@ -296,14 +270,14 @@ export async function measureHandPixels(scale = 1.0, shapeName = 'almond', prep 
     const shaft = measureShaft(spans);
     const totalLen = web - tip;
     const skinLen = web - spans[0].y;
-    return { shaft, tip, web, totalLen, aspect: totalLen / shaft.width, skinAspect: skinLen / shaft.width };
+    return { shaft, tip, web, x, flesh: spans[0].y, totalLen, aspect: totalLen / shaft.width, skinAspect: skinLen / shaft.width };
   });
   return {
     bounds: {
       minX: (minX - ox) / scale, maxX: (maxX + 1 - ox) / scale,
       minY: (minY - oy) / scale, maxY: (maxY + 1 - oy) / scale,
     },
-    handW, handH, wristToPalm: wristW / palmW, thumbBaseCurvatureMaxDeg,
+    handW, handH, rows: allSpans, wrist: maxY + 1, webs, thumbBaseCurvatureMaxDeg,
     fingers, gaps, nails: nailMetrics,
   };
 }

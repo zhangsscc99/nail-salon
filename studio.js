@@ -33,17 +33,18 @@ export const gemSizeRadii = { S: 6.5, M: 7.8, L: 10.4 };
 
 // 保留订单的形状键，建构甲统一用正视杏仁轮廓，按关卡改变延长量。
 export const nailShapes = {
-  oval:   { name: '长杏仁', w: 26, h: 84, bottom: 31 },
-  almond: { name: '长杏仁', w: 26, h: 91, bottom: 31 },
-  coffin: { name: '超长杏仁', w: 26, h: 98, bottom: 31 },
+  oval:   { name: '长杏仁', w: 32, h: 84, bottom: 37 },
+  almond: { name: '长杏仁', w: 32, h: 91, bottom: 37 },
+  coffin: { name: '超长杏仁', w: 32, h: 98, bottom: 37 },
 };
 
 // 左手手背，从小指到拇指。锚点位于指腹圆头的起点，甲根始终贴合手指。
-export const tips = [[-92, 73, 0], [-46, 10, 0], [0, -12, 0], [46, 16, 0], [92, 155, 0]];
-export const nailScales = [0.91, 0.98, 1, 0.99, 1];
-const webs = [281, 252, 258, 390];
-const joints = [114, 138, 152, 133, 108];
-const radii = [18, 19.3, 19.8, 19.3, 18.7];
+export const tips = [[-125, 154, 0], [-60, 56, 0], [0, 20, 0], [60, 62, 0], [123, 239, 0]];
+export const nailScales = [0.81, 0.94, 1, 0.98, 0.92];
+const webs = [284, 251, 255, 335];
+const joints = [70, 107, 128, 104, 54];
+const radii = [18.8, 20.75, 24.2, 23, 23.2];
+const bases = [22, 24, 25, 24, 26];
 
 // 淡樱 Pale Sakura #FDEFF2 浅粉白视觉体系（docs/refs/pale-sakura-FDEFF2.jpg）
 export const theme = {
@@ -477,7 +478,7 @@ export function nail(c, n, x, y, angle, scale, shapeName = 'almond') {
   // 初始长度仍来自原始档案。用轻微饱满度差表现待修的弧边，保留两剪的中间态。
   if (isNatural && n.prep === 0) {
     const remaining = n.trimNeed > 1 && n.trimDone > 0 ? 0.52 : 1;
-    const h = 49 + (18 + 24 * ((n.rawLength ?? 1) - 0.84)) * remaining;
+    const h = 60 + (18 + 18 * ((n.rawLength ?? 1) - 0.84)) * remaining;
     const top = bottom - h;
     const fullness = 0.55 + (n.rawSkew || 0) * 0.32 * remaining;
     nailPath(c, 'almond', w, top, bottom, fullness);
@@ -622,39 +623,42 @@ function softBlush(c, x, y, r, color = '244,174,178', alpha = 0.22) {
 
 // 右侧腕缘到拇指根。两段为同一三次曲线的等分，接点曲率连续。
 export function thumbBasePath(c) {
-  c.moveTo(42, 496);
-  c.bezierCurveTo(42, 480, 59, 461, 76, 441);
-  c.bezierCurveTo(93, 421, 110, 400, 110, 377);
+  c.moveTo(82, 496);
+  c.bezierCurveTo(82, 468, 98.75, 449, 115.5, 424);
+  c.bezierCurveTo(132.25, 399, 149, 368, 149, 324);
 }
 
-// 同一根指的两边共用一组半宽，微收指尖，关节略宽，中心线保持竖直。
+// 指蹼的圆弧与相邻两侧相切，半径由两指根之间的实际空隙决定。
 export function silhouetteOpenPath(c) {
   c.beginPath();
   thumbBasePath(c);
+  const gap = i => (tips[i + 1][0] - bases[i + 1] - tips[i][0] - bases[i]) / 2;
   for (let i = 4; i >= 0; i--) {
     const [x, y] = tips[i];
-    const r = radii[i];
-    const right = i === 4 ? 377 : webs[i] - 5.5;
-    const left = i === 0 ? webs[0] : webs[i - 1] - 5.5;
+    const r = radii[i], base = bases[i];
+    const right = i === 4 ? 324 : webs[i] - gap(i);
+    const left = i === 0 ? webs[0] : webs[i - 1] - gap(i - 1);
     const joint = y + joints[i];
-    const tip = r - (i === 0 ? 0.65 : 1.35);
-    const outer = i === 4 ? 18 : 17.5;
-    const inner = 17.5;
-    c.bezierCurveTo(x + outer, right - 36, x + r, joint + 24, x + r, joint);
-    c.bezierCurveTo(x + r, joint - 21, x + tip, joint - 21, x + tip, joint - 45);
-    c.bezierCurveTo(x + tip, joint - 66, x + tip, y + 22, x + tip, y);
+    const tip = r - 1.4;
+    const dip = y + joints[i] * 0.45;
+    c.bezierCurveTo(x + base, right - 16, x + r, joint + 16, x + r, joint);
+    c.bezierCurveTo(x + r, joint - 16, x + tip, dip + 14, x + tip, dip);
+    c.bezierCurveTo(x + tip, dip - 12, x + tip, y + 10, x + tip, y);
     c.bezierCurveTo(x + tip, y - tip * 1.35, x - tip, y - tip * 1.35, x - tip, y);
-    c.bezierCurveTo(x - tip, y + 22, x - tip, joint - 66, x - tip, joint - 45);
-    c.bezierCurveTo(x - tip, joint - 21, x - r, joint - 21, x - r, joint);
-    c.bezierCurveTo(x - r, joint + 24, x - inner, left - 36, x - inner, left);
-    if (i) {
-      // 半径 5.5 的圆底指蹼。
-      const mid = x - 23;
-      c.bezierCurveTo(x - inner, left + 3.04, mid + 3.04, left + 5.5, mid, left + 5.5);
-      c.bezierCurveTo(mid - 3.04, left + 5.5, mid - 5.5, left + 3.04, mid - 5.5, left);
+    c.bezierCurveTo(x - tip, y + 10, x - tip, dip - 12, x - tip, dip);
+    c.bezierCurveTo(x - tip, dip + 14, x - r, joint - 16, x - r, joint);
+    if (i === 0) {
+      c.bezierCurveTo(x - r, joint + 16, x - base, 250, x - base, 264);
+      c.bezierCurveTo(x - base, 282, -135, 295, -135, 321);
+    } else {
+      c.bezierCurveTo(x - r, joint + 16, x - base, left - 16, x - base, left);
+      const radius = gap(i - 1), mid = x - base - radius;
+      const d = radius * 0.552285;
+      c.bezierCurveTo(mid + radius, left + d, mid + d, left + radius, mid, left + radius);
+      c.bezierCurveTo(mid - d, left + radius, mid - radius, left + d, mid - radius, left);
     }
   }
-  c.bezierCurveTo(-109.5, 363, -65, 439, -65, 496);
+  c.bezierCurveTo(-135, 391, -99, 442, -99, 496);
 }
 
 function silhouette(c) {
@@ -693,12 +697,14 @@ function knuckles(c, i) {
     arcLine(c, 1, j + 3, r * 0.36, -1.4, '#fff6e679', 0.9);
   }
   if (i === 2) {
-    wash(c, 1, 207, 18, 9, '119,62,49', 0.38);
+    c.translate(0, length - 24);
+    c.scale(1.36, 1);
+    wash(c, 1, 2, 18, 9, '119,62,49', 0.38);
     const metal = gradient(c, -18, 0, 18, 0, ['#ae8683', '#fffdf3', '#726979', '#e7d4ce', '#fff', '#846c6c']);
-    arcLine(c, 0, 205, 18, 6, '#946860', 4.7);
-    arcLine(c, 0, 205, 18, 6, metal, 3.8);
-    arcLine(c, -6, 205, 6, 1.5, '#fff', 1);
-    star(c, -10, 206, 3.7, '#fff', 4);
+    arcLine(c, 0, 0, 18, 6, '#946860', 4.7);
+    arcLine(c, 0, 0, 18, 6, metal, 3.8);
+    arcLine(c, -6, 0, 6, 1.5, '#fff', 1);
+    star(c, -10, 1, 3.7, '#fff', 4);
   }
   c.restore();
 }
@@ -713,15 +719,15 @@ function handBack(c) {
     wash(c, cx, start + 66, 12, 97, '255,251,231', 0.4, tilt);
   }
   // 虎口一深一浅两层沿拇指掌骨向下收束。
-  wash(c, 56, 410, 17, 38, '158,78,70', 0.15, 0.52);
+  wash(c, 77, 355, 17, 38, '158,78,70', 0.15, 0.52);
   c.beginPath();
-  c.moveTo(63.5, 384.5);
-  c.bezierCurveTo(63.5, 392, 73, 392, 75, 383);
-  c.bezierCurveTo(70, 404, 53, 415, 34, 436);
-  c.bezierCurveTo(50, 412, 61, 398, 63.5, 384.5);
-  c.fillStyle = gradient(c, 68, 389, 46, 420, ['#b2645661', '#c7776424', '#cb826600']);
+  c.moveTo(84.5, 329.5);
+  c.bezierCurveTo(84.5, 337, 94, 337, 96, 328);
+  c.bezierCurveTo(91, 349, 74, 360, 55, 381);
+  c.bezierCurveTo(71, 357, 82, 343, 84.5, 329.5);
+  c.fillStyle = gradient(c, 89, 334, 67, 365, ['#b264563d', '#c7776424', '#cb826600']);
   c.fill();
-  wash(c, 73, 410, 11, 44, '255,230,214', 0.42, 0.54);
+  wash(c, 94, 355, 11, 44, '255,230,214', 0.42, 0.54);
   wash(c, 21, 406, 35, 76, '249,170,156', 0.21, 0.38);
   wash(c, -16, 438, 26, 61, '255,242,226', 0.4);
 }
@@ -740,7 +746,7 @@ export function hand(c, x, y, k, nails, shapeName = 'almond', scaleY = k) {
   c.restore();
 
   silhouette(c);
-  c.fillStyle = gradient(c, -110, 0, 110, 0, ['#eec0b8', '#ffe4da', '#ffede3', '#ffebe0', '#ffeadf', '#ffe2d6', '#f0bfb6']);
+  c.fillStyle = gradient(c, -141, 0, 141, 0, ['#f4cec6', '#ffebe0', '#fff2ea', '#fff0e8', '#fff0e6', '#ffebe1', '#f4cdc6']);
   c.fill();
   silhouetteOpenPath(c);
   stroke(c, gradient(c, 0, 458, 0, 496, ['#c88478', '#c8847800']), 0.85);
@@ -750,6 +756,8 @@ export function hand(c, x, y, k, nails, shapeName = 'almond', scaleY = k) {
 
   // 极细玫瑰金细链手链（严密收在细手腕内侧，衬托细腕而不加宽）
   c.save();
+  c.translate(7, 0);
+  c.scale(1.58, 1);
   c.lineCap = 'round';
   arcLine(c, -10, 465, 57, 12, '#b35e543b', 3);
   const gold = gradient(c, -67, 0, 47, 0, ['#b47860', '#f0c4a4', '#bf805c', '#f6ceae', '#ac6d53']);

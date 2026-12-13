@@ -119,10 +119,12 @@ test('版式四区硬断言：右瓶左钻贴边 ≤8px、手中心偏移 ≤2%�
     for (const height of [880, 916, 1050, 1250, 1306, 1416]) {
       const safe = { left: 0, top: 100, right: width, bottom: height + 100 };
       const b = layout(safe);
-      // -80 至 496 覆盖最长甲与腕底，剪短后仍有至少 520 个手模单位可见。
-      assert.ok(b.y - 80 * b.scaleY >= b.handTop && b.y + 496 * b.scaleY <= b.workBottom);
-      assert.ok(b.hx - 111 * b.scale >= b.handLeft && b.hx + 111 * b.scale <= b.handRight);
-      assert.ok(520 * b.scaleY >= 0.60 * (b.workBottom - b.handTop) - 1e-6);
+      // 最长甲尖到腕底。宽度受限时也不能将手单独纵向拉长。
+      assert.equal(b.scaleY, b.scale);
+      assert.ok(b.y - 43 * b.scale >= b.handTop && b.y + 496 * b.scale <= b.workBottom);
+      assert.ok(b.hx - 148 * b.scale >= b.handLeft && b.hx + 150 * b.scale <= b.handRight);
+      assert.ok(308 * b.scale >= b.handRight - b.handLeft - 8 - 1e-6 ||
+        550 * b.scale >= b.workBottom - b.handTop - 12 - 1e-6, '在原走廊内等比放至可用宽或高');
       assert.equal(b.nails.length, 5);
       assert.equal(b.colors.length, inks.length);
       assert.equal(b.tools.length, 6);

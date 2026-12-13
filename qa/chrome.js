@@ -19,6 +19,7 @@ export async function chrome(t) {
   const closed = once(child, 'close');
   t.after(async () => {
     child.kill();
+    child.stdio[4].destroy();
     await closed;
     rmSync(profile, { recursive: true, force: true, maxRetries: 3 });
   });

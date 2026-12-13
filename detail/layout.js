@@ -142,15 +142,14 @@ export function layout(box) {
     handTop = workTop + subH + 6;
   }
 
-  // 8. 只在原走廊内缩放手模。为最长甲尖（-85）、腕缘（496）及投影留边。
+  // 8. 在原走廊内等比缩放手和甲片，窄屏也保持照片比例。
   const handAreaH = workBottom - handTop;
-  const scale = Math.min((handW - 8) / 226, (handAreaH - 12) / 600);
-  // 极窄双列布局只补足纵向高度。剪后指端至腕约 526 单位，用 520 预留栅格误差。
-  const scaleY = Math.max(scale, handAreaH * 0.60 / 520);
+  const scale = Math.min((handW - 8) / 308, (handAreaH - 12) / 550);
+  const scaleY = scale;
   // 错层的 88×88 触控区。矮屏将中指和无名指并排，第二排从食指开始。
-  const compact = (tips[0][1] - tips[2][1]) * scaleY <= 90;
-  const y = Math.max(handTop + 88 - tips[compact ? 3 : 2][1] * scaleY,
-    (handTop + workBottom) / 2 - 207 * scaleY);
+  const compact = (tips[0][1] - tips[1][1]) * scaleY <= 90;
+  const y = Math.max(handTop + 88 - tips[1][1] * scaleY,
+    (handTop + workBottom) / 2 - 230 * scaleY);
   const ty = tips.map(t => y + t[1] * scaleY);
   const tx = tips.map(t => hx + t[0] * scale);
   const row = Math.max(handTop + 88, compact ? (ty[2] + ty[3]) / 2
