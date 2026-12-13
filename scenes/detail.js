@@ -1,7 +1,7 @@
 import { instrument } from '../detail/instruments.js';
 import { act, createGame, tick, tools, ornaments, accuracy, levels, matches } from '../salon.js';
 import { singleTap, inside } from '../tap.js';
-import { background, label, rect, gradient, well, hand, nail, jewel, inks, theme, star, mat, swatch } from '../studio.js';
+import { background, label, rect, gradient, well, hand, nail, jewel, inks, theme, star, mat, bottle } from '../studio.js';
 import { layout } from '../detail/layout.js';
 
 const { ink, rose, card, rim, shadow, coral, blush } = theme;
@@ -135,27 +135,28 @@ export function createScene() {
       c.scale(zoom, zoom);
       const height = expanded ? r.h : r.h - 34;
       const compact = r.h < 180;
-      panel(c, r.x, r.y, w, height, 32);
+      panel(c, r.x, r.y, w, height, 24);
       text('订单 ' + Math.min(completed + 1, level.targetOrders) + '    ·    ' + (expanded ? '点此收起' : '点开看细节'), x, r.y + 26, 28, w - 30, rose, true);
       g.order.forEach((goal, i) => {
         const cx = x + (i - 2) * w / 5;
-        const caption = expanded ? (compact ? 34 : 62) : 0;
+        const caption = expanded ? (compact ? 42 : 66) : 0;
         const room = height - 54 - caption;
-        nail(c, goal, cx, r.y + 50 + room / 2, 0, Math.min(1.5, room / 58));
+        const nScale = Math.min(1.22, Math.max(0.55, (room - 10) / 68));
+        nail(c, goal, cx, r.y + 48 + room / 2 + 7 * nScale, 0, nScale);
         if (matches(g.nails[i], goal)) {
           star(c, cx + 27, r.y + height / 2 - 8, 12, '#e89a34', 5);
         }
         if (expanded) {
-          if (!compact) text(['拇指','食指','中指','无名指','小指'][i], cx, r.y + r.h - 49, 28, w / 5 - 6);
-          text(inks[goal.color][0] + ({ gem: '钻', bow: '结', pearl: '珠' }[goal.accessory] || ''), cx, r.y + r.h - 18, 28, w / 5 - 6, rose);
+          if (!compact) text(['拇指','食指','中指','无名指','小指'][i], cx, r.y + r.h - 50, 28, w / 5 - 16);
+          text(inks[goal.color][0] + ({ gem: '钻', bow: '结', pearl: '珠' }[goal.accessory] || ''), cx, r.y + r.h - 21, 28, w / 5 - 16, rose);
         }
       });
       c.restore();
       if (!expanded) text('学徒在做另一只', x, r.y + r.h - 14, 28, w);
-      mat(c, x, b.cy + 10, 362 * b.scale, 548 * b.scale, time);
+      mat(c, b.hx, b.y + 225 * b.scale, 354 * b.scale, 540 * b.scale, time);
       c.save();
       if (ended) c.globalAlpha = 0.24;
-      hand(c, x, b.y, b.scale, g.nails);
+      hand(c, b.hx, b.y, b.scale, g.nails);
       c.restore();
       const button = (box, str) => {
         panel(c, box.x, box.y, box.w, box.h, box.h / 2, box === action);
@@ -171,8 +172,7 @@ export function createScene() {
         return;
       }
       b.colors.forEach((box, i) => {
-        const cx = box.x + 44, cy = box.y + 44;
-        swatch(c, cx, cy, i, stage === 'paint' && g.selected === i);
+        bottle(c, box, i, stage === 'paint' && g.selected === i, time);
       });
       b.accessories.forEach((box, i) => {
         well(c, box.x + 44, box.y + 44, g.selected === ornaments[i]);

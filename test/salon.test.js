@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createGame, act, tick, levels, stars, makeOrder, ornaments, accuracy } from '../salon.js';
+import { inks } from '../studio.js';
 
 function ok(g, key, arg) {
   assert.equal(act(g, key, arg), true, g.stage + ' -> ' + key + ' ' + arg);
@@ -52,21 +53,31 @@ test('五关以上，订单下限、时限、混搭与配饰难度曲线', () =>
   assert.ok(last > 0);
 });
 
-test('所有关卡、试色和单次序号生成五片合法目标，款式数精确', () => {
+test('所有关卡、试色和单次序号生成五片合法目标，订单目标色全部来自 9 色颜色库且款式数精确', () => {
+  assert.equal(inks.length, 9);
+  for (const [name, base, light, dark] of inks) {
+    assert.ok(name.length > 0);
+    for (const hex of [base, light, dark]) assert.match(hex, /^#[0-9a-f]{6}$/i);
+  }
+  const usedColors = new Set();
   for (const level of levels) {
-    for (let tint = 0; tint < 5; tint++) {
+    for (let tint = 0; tint < inks.length; tint++) {
       for (let k = 0; k < level.targetOrders; k++) {
         const order = makeOrder(level, k, tint);
         assert.equal(order.length, 5);
         for (const n of order) {
-          assert.ok([0, 1, 2, 3, 4].includes(n.color));
+          assert.ok(Number.isInteger(n.color) && n.color >= 0 && n.color < inks.length, '目标色越界: ' + n.color);
+          assert.ok(Boolean(inks[n.color]), '目标色不在颜色库中');
           assert.ok(n.accessory === null || ornaments.includes(n.accessory));
+          if (tint === 0) usedColors.add(n.color);
         }
         assert.equal(new Set(order.map(n => JSON.stringify(n))).size, level.mix);
         if (k) assert.notDeepEqual(order, makeOrder(level, k - 1, tint));
       }
     }
   }
+  // 默认从第 1 关打到末关时，颜色库 9 色全部被关卡订单覆盖
+  assert.equal(usedColors.size, inks.length);
   assert.equal(levels.at(-1).mix, 5);
 });
 

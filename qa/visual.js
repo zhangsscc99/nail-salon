@@ -1,5 +1,5 @@
 // 在无头 Chrome 中运行。360×780 @2x 下，稳定帧的设计坐标与画布像素一一对应。
-export async function measureFrame(selected) {
+export async function measureFrame(selected, bottles = []) {
   const canvas = document.querySelector('canvas');
   const { width, height } = canvas;
   const ctx = canvas.getContext('2d');
@@ -32,6 +32,25 @@ export async function measureFrame(selected) {
   function contrast(a, b) {
     return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
   }
+  function rgbToLab(r, g, b) {
+    const rl = linear[Math.round(r)], gl = linear[Math.round(g)], bl = linear[Math.round(b)];
+    const x = (0.4124564 * rl + 0.3575761 * gl + 0.1804375 * bl) / 0.95047;
+    const y = (0.2126729 * rl + 0.7151522 * gl + 0.0721750 * bl) / 1.00000;
+    const z = (0.0193339 * rl + 0.1191920 * gl + 0.9503041 * bl) / 1.08883;
+    const f = t => t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116;
+    const fx = f(x), fy = f(y), fz = f(z);
+    return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)];
+  }
+  function hexToRgb(hex) {
+    const n = parseInt(hex.slice(1), 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+  function deltaE(rgb1, rgb2) {
+    const [l1, a1, b1] = rgbToLab(...rgb1);
+    const [l2, a2, b2] = rgbToLab(...rgb2);
+    return Math.hypot(l1 - l2, a1 - a2, b1 - b2);
+  }
+
   let foreground = 0, dark = 0, sum = 0, backgroundSum = 0;
   for (let i = 0; i < frame.length; i += 4) {
     const light = luminance(frame, i);
@@ -62,9 +81,29 @@ export async function measureFrame(selected) {
   });
   if (selected) {
     // 勾的下折点内侧与同一白色圆片上方空白，均避开边缘。
-    const at = (dx, dy) => luminance(frame, 4 * ((selected.y + dy) * width + selected.x + dx));
-    ratios.push({ text: '选色勾', ratio: contrast(at(-3, 8), at(0, -8)) });
+    const u = selected.u || 1;
+    const at = (dx, dy) => luminance(frame, 4 * ((Math.round(selected.y + dy * u)) * width + Math.round(selected.x + dx * u)));
+    ratios.push({ text: '选色勾', ratio: contrast(at(-1.5, 4.8), at(-2, -4.5)) });
   }
+
+  // 采样每个甲油瓶液芯 9×9 区域均值 RGB，计算与颜色库定义色的 CIE76 ΔE
+  const colorErrors = bottles.map(({ index, name, hex, x, y }) => {
+    const cx = Math.round(x), cy = Math.round(y);
+    let sr = 0, sg = 0, sb = 0, n = 0;
+    for (let dy = -4; dy <= 4; dy++) {
+      for (let dx = -4; dx <= 4; dx++) {
+        const off = 4 * ((cy + dy) * width + (cx + dx));
+        sr += frame[off];
+        sg += frame[off + 1];
+        sb += frame[off + 2];
+        n++;
+      }
+    }
+    const rendered = [sr / n, sg / n, sb / n];
+    const target = hexToRgb(hex);
+    return { index, name, hex, rendered: rendered.map(Math.round), deltaE: deltaE(rendered, target) };
+  });
+
   const count = width * height;
-  return { foreground: foreground / count, background: backgroundSum / count, mean: sum / count, dark: dark / count, ratios };
+  return { foreground: foreground / count, background: backgroundSum / count, mean: sum / count, dark: dark / count, ratios, colorErrors };
 }

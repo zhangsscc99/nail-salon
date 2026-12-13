@@ -1,3 +1,5 @@
+import { inks } from './studio.js';
+
 // A recipe is indexed from the thumb to the little finger.
 // Each entry specifies a palette offset and an optional ornament.
 export const levels = [
@@ -9,9 +11,10 @@ export const levels = [
 ];
 
 export function makeOrder(level, number, tint = 0) {
+  const count = inks.length;
   return level.recipe.map((_, i) => {
     const [offset, accessory = null] = level.recipe[(i + number * 2) % 5];
-    return { color: (offset + number * 2 + tint) % 5, accessory };
+    return { color: (((offset + number * 2 + tint) % count) + count) % count, accessory };
   });
 }
 
@@ -33,7 +36,9 @@ function resetHand(game) {
 }
 
 export function createGame(index = 0, tint = 0) {
-  const game = { index, tint, level: levels[index], completed: 0, elapsed: 0, hits: 0, errors: 0, rating: 0 };
+  const count = inks.length;
+  const safeTint = ((tint % count) + count) % count;
+  const game = { index, tint: safeTint, level: levels[index], completed: 0, elapsed: 0, hits: 0, errors: 0, rating: 0 };
   resetHand(game);
   return game;
 }
@@ -75,7 +80,7 @@ export function act(game, action, value) {
   if (stage === 'paint' || stage === 'decorate') {
     const key = stage === 'paint' ? 'color' : 'accessory';
     if (action === key) {
-      if (key === 'color' ? !Number.isInteger(value) || value < 0 || value >= 5 : !ornaments.includes(value)) return miss();
+      if (key === 'color' ? !Number.isInteger(value) || value < 0 || value >= inks.length : !ornaments.includes(value)) return miss();
       game.selected = value;
       return true;
     }

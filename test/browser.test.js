@@ -4,9 +4,27 @@ import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { layout } from '../detail/layout.js';
+import { feedLayout } from '../scenes/feed.js';
 import { levels, makeOrder, ornaments } from '../salon.js';
+import { inks, bottleCorePoint, bottleCheckPoint } from '../studio.js';
 import { measureFrame } from '../qa/visual.js';
 import { chrome } from '../qa/chrome.js';
+
+const FALLBACK_BOX = { left: 56, top: 196, right: 576, bottom: 1170 };
+// CIE76 ΔE 阈值：8.0（远小于 9 色库最小色差 21.11，同时兼容瓶身轻微玻璃折射与 8-bit 合成）
+const MAX_DELTA_E = 8.0;
+
+function bottleSpecs(boxes, selectedIndex = -1) {
+  return boxes.map((box, index) => {
+    const pt = bottleCorePoint(box, index === selectedIndex);
+    return { index, name: inks[index][0], hex: inks[index][1], x: pt.x, y: pt.y };
+  });
+}
+
+function checkSpec(box) {
+  const pt = bottleCheckPoint(box);
+  return { x: pt.x, y: pt.y, u: Math.min(box.w, box.h) / 88 };
+}
 
 const output = new URL('../qa/shots/', import.meta.url);
 const types = { html: 'text/html', js: 'text/javascript', ttf: 'font/ttf', mp3: 'audio/mpeg' };
@@ -51,22 +69,27 @@ test('手机浏览器直达详情，默认 Feed，容器保留场景控制权', 
     if (exceptionDetails) throw new Error(exceptionDetails.exception?.description || exceptionDetails.text);
     return result.value;
   }
-  async function checkFrame(name, expected, selected = null) {
-    const stats = await evaluate('(' + measureFrame + ')(' + JSON.stringify(selected) + ')');
-    const { foreground, background, mean, dark, ratios } = stats;
+  async function checkFrame(name, expected, selected = null, bottles = []) {
+    const stats = await evaluate('(' + measureFrame + ')(' + JSON.stringify(selected) + ',' + JSON.stringify(bottles) + ')');
+    const { foreground, background, mean, dark, ratios, colorErrors } = stats;
     const min = Math.min(...ratios.map(r => r.ratio));
-    t.diagnostic(`${name} 背景 L=${background.toFixed(4)} 整帧 L=${mean.toFixed(4)} 暗像素 ${(100 * dark).toFixed(2)}% 最低对比度 ${min.toFixed(2)}:1`);
+    const maxDe = colorErrors.length ? Math.max(...colorErrors.map(e => e.deltaE)) : 0;
+    const deNote = colorErrors.length ? ` 最大瓶色ΔE=${maxDe.toFixed(2)}` : '';
+    t.diagnostic(`${name} 背景 L=${background.toFixed(4)} 整帧 L=${mean.toFixed(4)} 暗像素 ${(100 * dark).toFixed(2)}% 最低对比度 ${min.toFixed(2)}:1${deNote}`);
     assert.ok(foreground > 0.05, name + ' 前景不足');
     assert.ok(background > 0.85 && mean > 0.85, name + ' 亮度不足');
     // 限制所有暗像素之和，任一暗块必然也不超过整幅画面的 5%。
     assert.ok(dark <= 0.05, name + ' 暗像素过多');
     for (const text of expected) assert.ok(ratios.some(r => r.text === text), '缺少采样 ' + text);
     for (const { text, ratio } of ratios) assert.ok(ratio >= 4.5, name + '「' + text + '」对比度 ' + ratio);
+    for (const e of colorErrors) {
+      assert.ok(e.deltaE < MAX_DELTA_E, `${name} 甲油瓶[${e.index} ${e.name}] 渲染色 rgb(${e.rendered}) 与库色 ${e.hex} 的 ΔE=${e.deltaE.toFixed(2)} >= ${MAX_DELTA_E}`);
+    }
   }
   async function open(path, detail, screenshot) {
     const url = origin + path;
     await send('Page.navigate', { url });
-    const ready = detail ? 'window.ticketReady' : 'labels.has("点色板试色 · 莓红")';
+    const ready = detail ? 'window.ticketReady' : 'labels.has("点色板试色 · ' + inks[0][0] + '")';
     await t.test(path, async () => {
       await waitFor(() => evaluate('location.href === ' + JSON.stringify(url) + ' && window.labels && ' + ready));
       assert.equal(await evaluate('document.title'), '急速美甲室');
@@ -80,8 +103,13 @@ test('手机浏览器直达详情，默认 Feed，容器保留场景控制权', 
         await waitFor(() => evaluate("document.fonts.check('32px GameFont') && document.fonts.size > 0"));
         const { data } = await send('Page.captureScreenshot', { format: 'png' });
         writeFileSync(new URL(screenshot + '.png', output), Buffer.from(data, 'base64'));
-        if (detail) await checkFrame(screenshot, ['接单', '第 1 关', '指甲剪', 'UV 烤灯']);
-        else await checkFrame(screenshot, ['急速美甲室', '点色板试色 · 莓红', '选色勾'], { x: 108, y: 1120 });
+        if (detail) {
+          const b = layout(FALLBACK_BOX);
+          await checkFrame(screenshot, ['接单', '第 1 关', '指甲剪', 'UV 烤灯'], null, bottleSpecs(b.colors, -1));
+        } else {
+          const fv = feedLayout(FALLBACK_BOX);
+          await checkFrame(screenshot, ['急速美甲室', '点色板试色 · ' + inks[0][0], '选色勾'], checkSpec(fv.swatches[0]), bottleSpecs(fv.swatches, 0));
+        }
       }
     });
   }
@@ -93,12 +121,13 @@ test('手机浏览器直达详情，默认 Feed，容器保留场景控制权', 
   }
   await open('/?scene=detail', true, 'detail');
   await open('/', false, 'feed');
-  await tap({ x: 368, y: 1072, w: 104, h: 96 });
-  await waitFor(() => evaluate('labels.has("点色板试色 · 薄荷")'));
+  const feedView = feedLayout(FALLBACK_BOX);
+  await tap(feedView.swatches[8]);
+  await waitFor(() => evaluate('labels.has("点色板试色 · ' + inks[8][0] + '")'));
   await open('/nail/#detail', true);
   await open('/nail/?scene=detail', true);
   await t.test('从 /nail/ 直接触屏接单并通关', async () => {
-    const b = layout({ left: 56, top: 196, right: 576, bottom: 1170 });
+    const b = layout(FALLBACK_BOX);
     for (const [index, level] of levels.entries()) {
       if (index) await tap(b.action);
       await waitFor(() => evaluate('labels.has("第 ' + (index + 1) + ' 关")'));
@@ -107,16 +136,20 @@ test('手机浏览器直达详情，默认 Feed，容器保留场景控制权', 
         await tap(b.action);
         if (!index && !k) {
           await tap(b.ticket);
-          await checkFrame('展开订单与工具选中', ['点指甲剪修甲', '莓红', '指甲剪']);
+          await checkFrame('展开订单与工具选中', ['点指甲剪修甲', inks[0][0], '指甲剪']);
           await tap(b.ticket);
         }
         for (const tool of b.tools.slice(0, 4)) await tap(tool);
         const order = makeOrder(level, k);
         for (const [i, goal] of order.entries()) {
+          if (!index && !k && !i) {
+            // 先点另一瓶（珊瑚粉），再切换到目标瓶（薄荷绿），验证切换选瓶
+            await tap(b.colors[7]);
+            await waitFor(() => evaluate('labels.has("' + inks[7][0] + ' · 点对应指甲上色")'));
+          }
           await tap(b.colors[goal.color]);
           if (!index && !k && !i) {
-            const { x, y } = b.colors[goal.color];
-            await checkFrame('选色', ['莓红 · 点对应指甲上色', '选色勾'], { x: x + 44, y: Math.round(y + 44) });
+            await checkFrame('选色', [inks[goal.color][0] + ' · 点对应指甲上色', '选色勾'], checkSpec(b.colors[goal.color]), bottleSpecs(b.colors, goal.color));
           }
           await tap(b.nails[i]);
         }
