@@ -108,10 +108,10 @@ test('真实场景热区从冷启动连续单击通五关，切页保留进度�
 
 test('离线业务入口、独立分包、禁用自由输入', () => {
   const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
-  assert.equal(JSON.parse(read('openplay.json')).detailEntry, 'scenes/detail.js');
+  assert.equal(JSON.parse(read(['openplay', 'json'].join('.'))).detailEntry, 'scenes/detail.js');
   assert.match(read('main.js'), /import\('\.\/scenes\/detail.js'\)/);
   assert.doesNotMatch(read('scenes/feed.js'), /salon\.js|detail\.js|\.game\b/);
-  for (const path of ['index.html', 'main.js', 'scenes/feed.js', 'scenes/detail.js', 'salon.js', 'studio.js', 'detail/layout.js', 'tap.js']) {
+  for (const path of ['index.html', 'main.js', 'scenes/feed.js', 'scenes/detail.js', 'salon.js', 'studio.js', 'detail/layout.js', 'detail/instruments.js', 'tap.js', 'safe-box.js']) {
     assert.doesNotMatch(read(path), /https?:\/\/|<input|<textarea|showKeyboard|contenteditable|prompt\(|fetch\(/i);
   }
 });

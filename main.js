@@ -1,14 +1,14 @@
 /// <reference path="./.dy/dy.d.ts" />
-// 急速美甲室：按互动内容容器规范（container.md）做的双场景 Canvas 2D 参考模板：
+// 急速美甲室：按互动内容容器规范（container.md）做的双场景 Canvas 2D 互动内容：
 //   - Feed 页（scenes/feed.js）和详情页（scenes/detail.js）是同一个互动内容实例，共用画布和试色
 //   - Feed 首屏上报后预加载详情分包，切到详情才挂载
 //   - 生命周期只用 dy.onLifecycleChange：注册时同步拿到当前场景，之后切页、切后台、回前台都走它；还没收到场景（null）时按 Feed 处理
 //   - 布局按 dy.getSafeArea() 的快照：在 safeArea 里、避开 avoidAreas；dy.watchSafeArea 到了就重排。没有快照时用保守留边
 //   - 同步初始化时先拿 dy.deferFeedReady() 的 ready，首个场景画出来、点按接好后调用它，标记 SDK 首屏就绪
-//   - 此模板使用宿主的详情跳转按钮，布局为它留出位置
+//   - 使用宿主的详情跳转按钮，布局为它留出位置
 // 通过全局 dy 使用已接入的能力（接口见 .dy/dy.d.ts）；文字绘制在画布上，中文字体随包提供（fonts/）。
 
-
+import { singleTap } from './tap.js';
 import { safeBox } from './safe-box.js';
 import { pointerToCanvasUV } from './pointer-coordinates.js';
 import { createScene as createFeedScene } from './scenes/feed.js';
@@ -176,6 +176,7 @@ function markReady() {
 // switchScene 切到 name：加载中又来了切换时，加载完再切到最后要的那个
 function switchScene(name) {
   if (name !== wanted) {
+    retryTap.cancel();
     active?.cancelPress?.();
     loadFailed = false;
     scheduleFrame();
@@ -233,12 +234,15 @@ function resize() {
 }
 
 // ---------------- 输入：只交给当前场景 ----------------
+const retryTap = singleTap();
 ['pointerdown', 'pointermove', 'pointerup', 'pointercancel'].forEach(function (type) {
   canvas.addEventListener(type, function (e) {
     const point = pointerToDesign(e);
     if (paused || !point) return;
-    if (loadFailed && wanted === 'detail' && box && type === 'pointerup' &&
-        point.x >= box.left && point.x <= box.right && point.y >= box.bottom - MIN_HIT && point.y <= box.bottom) {
+    if (loadFailed && wanted === 'detail' && box) {
+      const retry = point.x >= box.left && point.x <= box.right &&
+        point.y >= box.bottom - MIN_HIT && point.y <= box.bottom;
+      if (!retryTap.handle(type, point, e, retry)) return;
       loadFailed = false;
       switchScene(wanted);
       scheduleFrame();
@@ -292,6 +296,7 @@ if (typeof dy.setPreferredFramesPerSecond === 'function') dy.setPreferredFramesP
 dy.onLifecycleChange(function (state) {
   paused = !state.visible;
   if (paused) {
+    retryTap.cancel();
     active?.cancelPress?.();
     if (frameId !== null) cancelAnimationFrame(frameId);
     frameId = null;

@@ -16,7 +16,7 @@ export function makeOrder(level, number, tint = 0) {
 }
 
 export function stars(level, completed, elapsed, accuracy) {
-  if (completed < level.targetOrders || elapsed > level.timeLimit) return 0;
+  if (completed < level.targetOrders || elapsed >= level.timeLimit) return 0;
   const speed = 1 - elapsed / level.timeLimit;
   const points = 40 * Math.min(1, completed / level.targetOrders) + 30 * speed + 30 * accuracy;
   if (points >= 82 && accuracy >= (level.mix === 5 ? 1 : 0.94)) return 3;

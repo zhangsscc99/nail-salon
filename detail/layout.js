@@ -16,7 +16,7 @@ export function layout(box) {
   const y = cy - 218 * scale;
   const reach = w / 2 - 132;
   const span = Math.max(88, 90 * scale);
-  const xs = [-Math.min(reach, 150 * scale), -span, 0, span, Math.min(reach, 153 * scale)];
+  const xs = [-Math.min(reach, 140 * scale), -span, 0, span, Math.min(reach, 140 * scale)];
   const nails = tips.map((tip, i) => center(x + xs[i], y + tip[1] * scale));
   const step = Math.max(88, Math.min(119, (workBottom - workTop) / 5));
   return {
