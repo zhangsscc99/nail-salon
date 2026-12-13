@@ -141,7 +141,7 @@ test('双 DPR（1x/2x）视觉与版式断言、#FDEFF2 底色 ΔE、三档钻�
   }
 
   // 竖屏 390×844 DPR=2 纤细美女手型五项比例收紧硬断言（在 1f93360 基础上继续加细，详见 docs/HAND-PROPORTIONS.md）
-  await t.test('竖屏 390×844 DPR=2 纤细手型五项收紧比例断言（严格优于 1f93360）', async () => {
+  await t.test('竖屏 390×844 DPR=2 手型比例、五指轴线和双侧轮廓', async () => {
     await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
     const url = origin + '/';
     await send('Page.navigate', { url });
@@ -163,20 +163,38 @@ test('双 DPR（1x/2x）视觉与版式断言、#FDEFF2 底色 ΔE、三档钻�
     assert.ok(report.metrics.fingerGapRatio > r2.fingerGapRatio, '指缝间隙应严格大于 1f93360');
     assert.ok(report.metrics.wristToPalm < r2.wristToPalm, '腕宽/掌宽应严格细于 1f93360');
 
-    const initial = await evaluate(`(${measureHandPixels})(${viewScale * 1.1}, 'oval', true)`);
-    for (const [label, sample] of [['首单本甲', initial], ['长杏仁甲', report]]) {
-      const profile = sample.thumbProfile;
-      t.diagnostic(label + ' 拇指 ' + JSON.stringify(profile));
-      for (const [key, spec] of Object.entries(THUMB_PROPORTION_TARGETS)) {
-        const actual = sample.thumbMetrics[key];
-        t.diagnostic(`${label} ${spec.label}(${key}): 实测=${actual} 目标=${spec.target} [${spec.min}, ${spec.max}]`);
-        assert.ok(
-          actual >= spec.min && actual <= spec.max,
-          `${label} ${spec.label}=${actual} 超出区间 [${spec.min}, ${spec.max}]，${spec.reason}`,
-        );
+    const detail = (shape, raw = false) =>
+      evaluate(`(${measureHandPixels})(${viewScale * 1.1}, '${shape}', ${raw})`);
+    const initial = await detail('oval', true);
+    const samples = [
+      ['首单本甲', initial], ['长杏仁甲 1.05×', report],
+      ['短椭圆', await detail('oval')], ['长杏仁', await detail('almond')], ['长棺材', await detail('coffin')],
+    ];
+    for (const [label, sample] of samples) {
+      const { shafts, pinkyToRing, thumbMetrics, thumbProfile, fingers } = sample;
+      const lengths = [thumbProfile.length, ...fingers.map(f => f.totalLen)];
+      t.diagnostic(`${label} 指长 ${lengths.join('/')} px，小指/无名指 ${pinkyToRing.toFixed(3)}`);
+      assert.ok(lengths.slice(0, 4).every(len => lengths[4] < len), label + ' 小指应为五指最短');
+      assert.ok(pinkyToRing >= 0.72 && pinkyToRing <= 0.80, label + ' 小指/无名指 ' + pinkyToRing);
+      assert.ok(shafts[0].proximal < 0 && shafts[0].distal < 0, label + ' 拇指应自然外展');
+      for (const [i, shaft] of shafts.entries()) {
+        const name = label + ['拇指', '食指', '中指', '无名指', '小指'][i];
+        const { proximal, distal, bend, drift, turns } = shaft;
+        t.diagnostic(`${name} 近/远节 ${proximal.toFixed(2)}°/${distal.toFixed(2)}°，夹角 ${bend.toFixed(2)}°，两侧转角 ${turns.map(v => v.toFixed(2)).join('/')}°`);
+        assert.ok(bend <= (i === 0 ? 10 : 8), name + ' 近远节夹角过大');
+        assert.ok(drift <= 1.5, name + ' 中线偏离拟合轴 ' + drift + ' px');
+        assert.ok(turns.every(v => v <= 12), name + ' 轮廓有折角');
       }
-      assert.ok(profile.distalDeg > 0 && profile.proximalDeg < 0 &&
-        profile.distalDeg - profile.proximalDeg >= 20, label + ' 拇指近节应外展、远节向掌内回弯');
+      // 手模以竖直方向为掌轴，同时检查指身、指尖与实际绘制的甲轴。
+      const pinky = shafts[4];
+      for (const angle of [pinky.angle, pinky.proximal, pinky.distal, tips[4][2] * 180 / Math.PI]) {
+        assert.ok(Math.abs(angle) <= 6, label + ' 小指偏离掌轴 ' + angle + '°');
+      }
+      for (const [key, spec] of Object.entries(THUMB_PROPORTION_TARGETS)) {
+        const actual = thumbMetrics[key];
+        t.diagnostic(`${label} ${spec.label}=${actual.toFixed(3)} [${spec.min}, ${spec.max}]`);
+        assert.ok(actual >= spec.min && actual <= spec.max, `${label} ${spec.label}=${actual}，${spec.reason}`);
+      }
     }
   });
 

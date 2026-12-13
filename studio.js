@@ -38,9 +38,9 @@ export const nailShapes = {
   coffin: { name: '长棺材', w: 25, h: 92, bottom: 29 },
 };
 
-// 拇指锚点沿回弯的远节，中段向外展开。
-export const tips = [[-105.75, 235, 0.14], [-72, 38, -0.095], [0, -10, 0], [67, 30, 0.072], [118, 148, 0.122]];
-export const nailScales = [0.89, 0.96, 1.0, 0.95, 0.78];
+// 甲心与甲轴跟随各指的中线，拇指整指外展。
+export const tips = [[-124, 232, -0.25], [-74, 26, -0.096], [0, -10, 0], [67, 74, 0.052], [118, 147, 0.052]];
+export const nailScales = [0.98, 0.96, 1.0, 0.95, 0.78];
 
 // 淡樱 Pale Sakura #FDEFF2 浅粉白视觉体系（docs/refs/pale-sakura-FDEFF2.jpg）
 export const theme = {
@@ -726,49 +726,40 @@ function softBlush(c, x, y, r, color = '244,174,178', alpha = 0.22) {
   c.fill();
 }
 
-// 从腕缘到拇指关节用一条连续三次曲线，末端切线沿远节转向掌内。
+// 大鱼际向指身逐渐收直。接点前后控制边之比 2:1，二阶差分比 4:1。
 export function thumbBasePath(c) {
   c.moveTo(-50, 496);
-  c.bezierCurveTo(-51, 420, -133, 324, -129, 275);
-  // 第二段起始切矢为上一段末端的 1/5，法向二阶导数为 1/25，保持曲率连续。
-  c.bezierCurveTo(-128.2, 265.2, -123.56, 252.38, -122, 232);
+  c.bezierCurveTo(-51, 439, -92, 399, -113, 342);
+  c.bezierCurveTo(-123.5, 313.5, -129, 280.75, -140, 238);
 }
 
-function silhouetteOpenPath(c) {
+export function silhouetteOpenPath(c) {
   c.beginPath();
   thumbBasePath(c);
-  c.bezierCurveTo(-120.44, 211.62, -88, 209, -88, 232);
-  // 关节内侧稍收，向虎口自然放宽，再接回食指掌骨。
-  c.bezierCurveTo(-88, 249, -93, 267, -93, 275);
-  c.bezierCurveTo(-93, 287, -85, 301, -82, 318);
-  c.bezierCurveTo(-79, 335, -72, 345, -73, 326);
-  c.bezierCurveTo(-74, 307, -78, 290, -72, 266);
-  c.bezierCurveTo(-70, 258, -69.5, 254, -70, 248);
-  // 食指外侧（更长更纤细，紧贴 tips[1] = [-72, 38, -0.095]）
-  c.bezierCurveTo(-75, 192, -82, 118, -89, 46);
-  c.bezierCurveTo(-92, 12, -59, 8, -54, 42);
-  // 食指内侧至食-中宽舒指缝（加大指缝呼吸感）
-  c.bezierCurveTo(-49, 104, -43, 180, -34, 236);
-  c.bezierCurveTo(-31, 248, -23, 248, -20, 234);
-  // 中指左侧（更修长纤细笔直，紧贴 tips[2] = [0, -10, 0]）
+  // 拇指指腹、内缘、虎口与食指掌缘相切。
+  c.bezierCurveTo(-146.6, 212.35, -114.5, 202, -108, 228);
+  c.bezierCurveTo(-100, 260, -88, 311, -78, 343);
+  c.bezierCurveTo(-74.25, 355, -62, 355, -63, 343);
+  c.bezierCurveTo(-65, 319, -68, 282, -70, 258);
+  // 食指和中指
+  c.bezierCurveTo(-76, 186, -85, 102, -92, 34);
+  c.bezierCurveTo(-95.5, 0, -60, -4, -57, 30);
+  c.bezierCurveTo(-51, 98, -43, 193, -36, 263);
+  c.bezierCurveTo(-34.6, 277, -20, 277, -20, 263);
   c.bezierCurveTo(-20, 174, -19, 76, -17.5, -4);
-  c.bezierCurveTo(-16, -38, 16, -38, 17.5, -4);
-  // 中指右侧至中-无名宽舒指缝
-  c.bezierCurveTo(19, 76, 20, 174, 20, 232);
-  c.bezierCurveTo(23, 246, 32, 246, 36, 232);
-  // 无名指左侧（更长更细，紧贴 tips[3] = [67, 30, 0.072]）
-  c.bezierCurveTo(44, 172, 49, 92, 50, 36);
-  c.bezierCurveTo(52, 2, 83, 6, 83, 38);
-  // 无名指右侧至无名-小指深宽指缝（拉长小指并加大指缝）
-  c.bezierCurveTo(81, 108, 77, 198, 76, 276);
-  c.bezierCurveTo(77, 292, 90, 292, 95, 276);
-  // 小指左侧（纤细秀长，紧贴 tips[4] = [118, 148, 0.122]）
-  c.bezierCurveTo(100, 238, 104, 190, 105, 148);
-  c.bezierCurveTo(108, 118, 133, 122, 132, 152);
-  // 小指外侧至更窄掌外缘与超细收腕
-  c.bezierCurveTo(129, 200, 121, 250, 112, 298);
-  c.bezierCurveTo(104, 348, 86, 392, 66, 440);
-  c.bezierCurveTo(58, 462, 58, 478, 60, 496);
+  c.bezierCurveTo(-16.9, -36, 16.9, -36, 17.5, -4);
+  c.bezierCurveTo(19, 76, 20, 145, 20, 217);
+  c.bezierCurveTo(20, 236, 40, 236, 41, 217);
+  // 无名指和小指的两侧缓慢增宽，沿同一方向延伸。
+  c.bezierCurveTo(44, 160, 48, 118, 50, 80);
+  c.bezierCurveTo(51.6, 49.6, 85.5, 52, 84, 82);
+  c.bezierCurveTo(81, 142, 80, 201, 77, 261);
+  c.bezierCurveTo(76, 281, 98, 281, 99, 261);
+  c.bezierCurveTo(101, 221, 103, 180, 104.5, 150);
+  c.bezierCurveTo(106, 120, 133, 122, 131.5, 152);
+  c.bezierCurveTo(129.5, 192, 128, 244, 126, 282);
+  c.bezierCurveTo(123, 339, 86, 392, 66, 440);
+  c.bezierCurveTo(58, 459.2, 58, 478, 60, 496);
 }
 
 // 纤细美女手型闭合轮廓
@@ -777,15 +768,15 @@ function silhouette(c) {
   c.closePath();
 }
 
-// 拇指位于手掌侧后方。沿弯曲的指腹铺柔光，在虎口内收一小片接触阴影。
+// 拇指位于手掌侧后方。沿外展指轴铺柔光，在虎口内收一小片接触阴影。
 function thumbShading(c) {
   c.save();
-  softBlush(c, -107, 254, 15, '231,139,141', 0.25);
-  softBlush(c, -112, 273, 16, '255,250,244', 0.57);
+  softBlush(c, -119, 254, 15, '231,139,141', 0.25);
+  softBlush(c, -115, 273, 16, '255,250,244', 0.57);
   softBlush(c, -111, 285, 16, '236,158,151', 0.13);
-  softBlush(c, -103, 304, 15, '255,251,245', 0.44);
+  softBlush(c, -106, 304, 15, '255,251,245', 0.44);
   // 用手轮廓填径向渐变，避免把阴影画进虎口留白。
-  const shade = c.createRadialGradient(-79, 331, 0, -79, 331, 32);
+  const shade = c.createRadialGradient(-69, 352, 0, -69, 352, 32);
   shade.addColorStop(0, '#ba64573d');
   shade.addColorStop(0.55, '#c9796916');
   shade.addColorStop(1, '#c9796900');
@@ -793,13 +784,13 @@ function thumbShading(c) {
   c.fillStyle = shade;
   c.fill();
   c.beginPath();
-  c.moveTo(-76, 335);
-  c.bezierCurveTo(-72, 341, -73, 353, -69, 369);
-  c.bezierCurveTo(-76, 353, -79, 340, -76, 335);
-  c.fillStyle = gradient(c, -76, 335, -69, 369, ['#bb6e6530', '#bf7e7314', '#bf7e7300']);
+  c.moveTo(-69, 353);
+  c.bezierCurveTo(-65, 359, -66, 371, -62, 387);
+  c.bezierCurveTo(-69, 371, -72, 358, -69, 353);
+  c.fillStyle = gradient(c, -69, 353, -62, 387, ['#bb6e6530', '#bf7e7314', '#bf7e7300']);
   c.fill();
   c.lineCap = 'round';
-  arcLine(c, -111, 280, 7, -2.6, '#cb838033', 1.1);
+  arcLine(c, -113, 280, 7, -2.6, '#cb838033', 1.1);
   c.restore();
 }
 
@@ -809,7 +800,7 @@ function knuckles(c, i) {
   c.save();
   c.translate(x, y);
   c.rotate(a);
-  const l = [204, 248, 212, 136][i - 1];
+  const l = [236, 248, 170, 128][i - 1];
   const width = [16.5, 18.0, 16.0, 13.5][i - 1];
   // 纤细指身圆柱柔光与浅通透侧影
   c.beginPath();
@@ -865,10 +856,10 @@ export function hand(c, x, y, k, nails, shapeName = 'almond') {
   c.save();
   c.lineCap = 'round';
   for (const [x0, y0, x1, y1] of [
-    [-42, 260, -20, 400],
+    [-50, 279, -20, 400],
     [-2, 254, 4, 404],
-    [36, 260, 22, 404],
-    [78, 294, 44, 400],
+    [46, 269, 22, 404],
+    [94, 288, 44, 400],
   ]) {
     c.beginPath();
     c.moveTo(x0, y0);
@@ -876,7 +867,7 @@ export function hand(c, x, y, k, nails, shapeName = 'almond') {
     stroke(c, '#ffffff38', 8);
     stroke(c, '#ffffff58', 2.8);
   }
-  for (const [kx, ky] of [[-50, 258], [-1, 252], [48, 258], [90, 296]]) {
+  for (const [kx, ky] of [[-50, 277], [-1, 264], [52, 269], [103, 290]]) {
     softBlush(c, kx, ky, 20, '242,165,170', 0.15);
   }
   c.restore();
