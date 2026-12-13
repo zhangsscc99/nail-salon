@@ -1,5 +1,5 @@
 import { singleTap, inside, center } from '../tap.js';
-import { background, inks, label, hand, mat, swatch, berry } from '../studio.js';
+import { background, inks, label, hand, mat, swatch, theme } from '../studio.js';
 
 export function createScene() {
   let app, time = 0, swatches, x, y, scale;
@@ -37,7 +37,7 @@ export function createScene() {
       const w = right - left;
       const tint = app.store.tint;
       const nails = [null, 'gem', null, 'bow', 'pearl'].map(accessory => ({ color: tint, accessory, cured: true }));
-      label(c, app.font, app.title, x, top + 60, 68, w, berry, true);
+      label(c, app.font, app.title, x, top + 60, 68, w, theme.rose, true);
       label(c, app.font, '点色板试色 · ' + inks[tint][0], x, top + 132, 32, w);
       mat(c, x, y + 220 * scale, 392 * scale, 589 * scale, time);
       hand(c, x, y, scale, nails);

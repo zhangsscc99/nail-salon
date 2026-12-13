@@ -5,9 +5,10 @@ import { once } from 'node:events';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { layout } from '../detail/layout.js';
 import { levels, makeOrder, ornaments } from '../salon.js';
+import { measureFrame } from '../qa/visual.js';
 import { chrome } from '../qa/chrome.js';
 
-const output = new URL('../.douyin-interact-bridge-cli/acceptance/browser/', import.meta.url);
+const output = new URL('../qa/shots/', import.meta.url);
 const types = { html: 'text/html', js: 'text/javascript', ttf: 'font/ttf', mp3: 'audio/mpeg' };
 
 async function serve(t) {
@@ -39,23 +40,6 @@ function observeDrawing() {
   };
 }
 
-// 360×780 @2x 正好是 720×1560 设计画布。用同尺寸纯背景排除渐变和装饰点。
-async function foreground() {
-  const canvas = document.querySelector('canvas');
-  const { width, height } = canvas;
-  const bg = canvas.cloneNode();
-  const { background } = await import('./studio.js');
-  background(bg.getContext('2d'), { canvas: bg, applyDesignTransform() {} });
-  const pixels = c => c.getContext('2d').getImageData(0, 0, width, height).data;
-  const actual = pixels(canvas), base = pixels(bg);
-  let count = 0;
-  for (let i = 0; i < actual.length; i += 4) {
-    if (actual[i + 3] && (Math.abs(actual[i] - base[i]) > 16 ||
-      Math.abs(actual[i + 1] - base[i + 1]) > 16 || Math.abs(actual[i + 2] - base[i + 2]) > 16)) count++;
-  }
-  return count / (width * height);
-}
-
 test('手机浏览器直达详情，默认 Feed，容器保留场景控制权', { timeout: 60000 }, async t => {
   const origin = await serve(t);
   const send = await chrome(t);
@@ -66,6 +50,18 @@ test('手机浏览器直达详情，默认 Feed，容器保留场景控制权', 
     const { result, exceptionDetails } = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
     if (exceptionDetails) throw new Error(exceptionDetails.exception?.description || exceptionDetails.text);
     return result.value;
+  }
+  async function checkFrame(name, expected, selected = null) {
+    const stats = await evaluate('(' + measureFrame + ')(' + JSON.stringify(selected) + ')');
+    const { foreground, background, mean, dark, ratios } = stats;
+    const min = Math.min(...ratios.map(r => r.ratio));
+    t.diagnostic(`${name} 背景 L=${background.toFixed(4)} 整帧 L=${mean.toFixed(4)} 暗像素 ${(100 * dark).toFixed(2)}% 最低对比度 ${min.toFixed(2)}:1`);
+    assert.ok(foreground > 0.05, name + ' 前景不足');
+    assert.ok(background > 0.85 && mean > 0.85, name + ' 亮度不足');
+    // 限制所有暗像素之和，任一暗块必然也不超过整幅画面的 5%。
+    assert.ok(dark <= 0.05, name + ' 暗像素过多');
+    for (const text of expected) assert.ok(ratios.some(r => r.text === text), '缺少采样 ' + text);
+    for (const { text, ratio } of ratios) assert.ok(ratio >= 4.5, name + '「' + text + '」对比度 ' + ratio);
   }
   async function open(path, detail, screenshot) {
     const url = origin + path;
@@ -84,9 +80,8 @@ test('手机浏览器直达详情，默认 Feed，容器保留场景控制权', 
         await waitFor(() => evaluate("document.fonts.check('32px GameFont') && document.fonts.size > 0"));
         const { data } = await send('Page.captureScreenshot', { format: 'png' });
         writeFileSync(new URL(screenshot + '.png', output), Buffer.from(data, 'base64'));
-        const ratio = await evaluate('(' + foreground + ')()');
-        t.diagnostic(screenshot + ' 前景像素 ' + (100 * ratio).toFixed(2) + '%');
-        assert.ok(ratio > 0.05);
+        if (detail) await checkFrame(screenshot, ['接单', '第 1 关', '指甲剪', 'UV 烤灯']);
+        else await checkFrame(screenshot, ['急速美甲室', '点色板试色 · 莓红', '选色勾'], { x: 108, y: 1120 });
       }
     });
   }
@@ -110,10 +105,19 @@ test('手机浏览器直达详情，默认 Feed，容器保留场景控制权', 
       await evaluate('labels.clear()');
       for (let k = 0; k < level.targetOrders; k++) {
         await tap(b.action);
+        if (!index && !k) {
+          await tap(b.ticket);
+          await checkFrame('展开订单与工具选中', ['点指甲剪修甲', '莓红', '指甲剪']);
+          await tap(b.ticket);
+        }
         for (const tool of b.tools.slice(0, 4)) await tap(tool);
         const order = makeOrder(level, k);
         for (const [i, goal] of order.entries()) {
           await tap(b.colors[goal.color]);
+          if (!index && !k && !i) {
+            const { x, y } = b.colors[goal.color];
+            await checkFrame('选色', ['莓红 · 点对应指甲上色', '选色勾'], { x: x + 44, y: Math.round(y + 44) });
+          }
           await tap(b.nails[i]);
         }
         for (const [i, goal] of order.entries()) {
@@ -122,11 +126,13 @@ test('手机浏览器直达详情，默认 Feed，容器保留场景控制权', 
           await tap(b.nails[i]);
         }
         await tap(b.tools[4]);
+        if (!index && !k) await checkFrame('交付', ['交付  5/5']);
         await tap(b.action);
       }
       await waitFor(() => evaluate('labels.has("本关完成")'));
     }
     await waitFor(() => evaluate('labels.has("全通关 · 从头开始")'));
+    await checkFrame('结算', ['本关完成', '重玩本关', '全通关 · 从头开始']);
   });
 
   const { identifier } = await send('Page.addScriptToEvaluateOnNewDocument', { source: 'window.GameGlobal = window' });

@@ -38,6 +38,10 @@ test('五甲命中实际甲心，所有热区至少 88×88，互不重叠且不�
       const b = layout(safe);
       assert.equal(b.nails.length, 5);
       tips.forEach(([x, y], i) => assert.ok(inside({ x: b.x + b.scale * x, y: b.y + b.scale * y }, b.nails[i])));
+      // 重玩只在结算时可见，此时底部工具栏已隐藏。
+      assert.ok(b.retry.w >= 88 && b.retry.h >= 88 && !overlaps(b.retry, b.action));
+      assert.ok(b.retry.x >= safe.left && b.retry.x + b.retry.w <= safe.right &&
+        b.retry.y >= safe.top && b.retry.y + b.retry.h <= safe.bottom);
       const boxes = [b.ticket, b.action, ...b.colors, ...b.accessories, ...b.tools, ...b.nails];
       boxes.forEach((a, i) => {
         assert.ok(a.w >= 88 && a.h >= 88);
@@ -46,6 +50,26 @@ test('五甲命中实际甲心，所有热区至少 88×88，互不重叠且不�
       });
     }
   }
+});
+
+test('Feed 五枚色板的 88×88 热区都在安全区内，重排后仍可单击', () => {
+  const host = app(), scene = feed();
+  scene.mount(host);
+  for (const width of [440, 520, 583.9, 664]) {
+    host.box = { ...box, right: box.left + width };
+    scene.onLayout();
+    for (let i = 0; i < 5; i++) {
+      const cx = box.left + width / 2 + (i - 2) * Math.min(108, width / 5);
+      const cy = box.bottom - 50;
+      assert.ok(cx - 44 >= box.left && cx + 44 <= host.box.right && cy - 44 >= box.top && cy + 44 <= box.bottom);
+      for (const dx of [-44, 43.999]) for (const dy of [-44, 43.999]) {
+        host.store.tint = (i + 1) % 5;
+        touch(scene, { x: cx + dx, y: cy + dy });
+        assert.equal(host.store.tint, i);
+      }
+    }
+  }
+  scene.unmount();
 });
 
 test('Feed 只接单击试色，拖回、长按、取消和切页残留都不触发', () => {

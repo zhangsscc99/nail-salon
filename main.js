@@ -8,6 +8,7 @@
 //   - 使用宿主的详情跳转按钮，布局为它留出位置
 // 通过全局 dy 使用已接入的能力（接口见 .dy/dy.d.ts）；文字绘制在画布上，中文字体随包提供（fonts/）。
 
+import { theme } from './studio.js';
 import { singleTap } from './tap.js';
 import { safeBox } from './safe-box.js';
 import { pointerToCanvasUV } from './pointer-coordinates.js';
@@ -135,11 +136,11 @@ function render() {
   if (paused) return;
   if (!box) {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = '#f9cbd0';
+    ctx.fillStyle = theme.paper;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     app.applyDesignTransform(ctx);
     ctx.font = '30px ' + font;
-    ctx.fillStyle = '#51213e';
+    ctx.fillStyle = theme.ink;
     ctx.textAlign = 'center';
     ctx.fillText('请恢复竖屏全屏显示', W / 2, H / 2);
     return;
@@ -148,14 +149,14 @@ function render() {
     active.render(ctx);
   } else {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = '#101218';
+    ctx.fillStyle = theme.paper;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
   }
   if (wanted !== 'detail' || activeName === wanted || !box) return;
   app.applyDesignTransform(ctx);
-  ctx.fillStyle = '#101218';
+  ctx.fillStyle = theme.blush;
   ctx.fillRect(box.left, box.bottom - MIN_HIT, box.right - box.left, MIN_HIT);
-  ctx.fillStyle = '#fff';
+  ctx.fillStyle = theme.ink;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.font = '28px ' + font;

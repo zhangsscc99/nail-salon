@@ -1,4 +1,4 @@
 .douyin-interact-bridge-cli/
 node_modules/
-.douyin-interact-bridge-cli/
+/qa/shots/
 .DS_Store

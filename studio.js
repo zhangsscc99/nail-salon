@@ -1,12 +1,16 @@
 export const inks = [
-  ['莓红', '#cf315e', '#ff93a5', '#91123b'],
-  ['蜜橘', '#ff9251', '#ffd494', '#d45430'],
-  ['丁香', '#9563dd', '#e4caff', '#6436a7'],
-  ['薄荷', '#149d96', '#9aefe0', '#146061'],
-  ['海蓝', '#336aca', '#91cbff', '#253e92'],
+  ['莓红', '#f57591', '#ffc4cd', '#d94b71'],
+  ['蜜橘', '#ffac71', '#ffe4b4', '#ed804f'],
+  ['丁香', '#be96ed', '#eedbff', '#976ad2'],
+  ['薄荷', '#63cdb8', '#caf8e9', '#36a799'],
+  ['海蓝', '#79aeef', '#d6ecff', '#5686d3'],
 ];
 export const tips = [[-140, 265, -0.64], [-90, 64, -0.12], [0, 12, 0], [90, 57, 0.09], [140, 170, 0.15]];
-export const plum = '#51213e', berry = '#af2455', cream = '#fffaf2';
+export const theme = {
+  paper: '#fff7f8', card: '#ffffff', blush: '#ffe1e6',
+  ink: '#593b48', rose: '#a53659', coral: '#ef8193',
+  rim: '#f3beca', shadow: '#f7dae1',
+};
 
 export function gradient(c, x, y, dx, dy, colors) {
   const g = c.createLinearGradient(x, y, dx, dy);
@@ -28,7 +32,7 @@ export function dot(c, x, y, r, color) {
   c.fill();
 }
 
-export function label(c, font, str, x, y, size, width, color = plum, bold = false) {
+export function label(c, font, str, x, y, size, width, color = theme.ink, bold = false) {
   c.textBaseline = 'middle';
   c.textAlign = 'center';
   c.font = (bold ? 'bold ' : '') + size + 'px ' + font;
@@ -51,14 +55,14 @@ export function star(c, x, y, r, color, points = 4) {
 export function background(c, app) {
   const { width, height } = app.canvas;
   c.setTransform(1, 0, 0, 1, 0, 0);
-  c.fillStyle = gradient(c, 0, 0, width * 0.4, height, ['#af667f','#f9cbd0','#ffe4da','#edbfcd','#a65878']);
+  c.fillStyle = gradient(c, 0, 0, width * 0.4, height, ['#fdf3f4', theme.paper, '#fffbfb', theme.paper, '#fdf3f4']);
   c.fillRect(0, 0, width, height);
   app.applyDesignTransform(c);
   c.save();
-  c.globalAlpha = 0.4;
+  c.globalAlpha = 0.32;
   for (let i = -10; i < 25; i++) {
     for (let j = 0; j < 9; j++) {
-      dot(c, j * 95 + (i % 2) * 47, i * 80, 3, '#fff');
+      dot(c, j * 95 + (i % 2) * 47, i * 80, 3, theme.rim);
     }
   }
   c.restore();
@@ -73,20 +77,20 @@ export function jewel(c, kind, x, y, k) {
       c.save();
       c.scale(side, 1);
       c.rotate(0.12);
-      rect(c, 1, -9, 15, 17, 5, '#a71648', '#ffebbd');
-      rect(c, 3, -8, 12, 13, 4, '#fc709d');
-      rect(c, 3, -2, 10, 4, 2, '#c7336c');
+      rect(c, 1, -9, 15, 17, 5, '#e96888', '#ffebbd');
+      rect(c, 3, -8, 12, 13, 4, '#ff9db2');
+      rect(c, 3, -2, 10, 4, 2, '#db527b');
       c.restore();
     }
     dot(c, 0, 0, 5, '#fff1bc');
   } else if (kind === 'pearl') {
-    dot(c, 0, 0, 13, '#b6763e');
+    dot(c, 0, 0, 13, '#d39a70');
     dot(c, 0, 0, 11, gradient(c, -8, -10, 7, 10, ['#fff','#fff9e8','#ddacbc']));
     dot(c, -4, -4, 4, '#fff');
   } else {
-    star(c, 0, 0, 18, '#ba784a', 8);
-    dot(c, 0, 0, 14, '#fff9eb');
-    star(c, 0, 0, 13, '#4774b3', 6);
+    star(c, 0, 0, 18, '#da9b6e', 8);
+    dot(c, 0, 0, 14, '#fffbf7');
+    star(c, 0, 0, 13, '#628fd0', 6);
     star(c, 0, 0, 10, '#8ae8fa', 5);
     star(c, -3, -4, 9, '#fff');
   }
@@ -99,10 +103,10 @@ export function nail(c, n, x, y, angle, scale) {
   c.rotate(angle);
   c.scale(scale, scale);
   const ink = inks[n.color] || (n.prep >= 3
-    ? ['', '#ffdecf', '#fff9eb', '#e4ada6'] : ['', '#e99593', '#ffc1ae', '#ce777c']);
+    ? ['', '#ffe6dc', '#fffbf7', '#eebdb7'] : ['', '#f4afb0', '#ffded5', '#e48e96']);
   const h = n.prep === 1 || n.prep === 2 ? 43 : 58;
   const top = 27 - h;
-  rect(c, -21, top + 2, 42, h + 1, 19, '#bf7377');
+  rect(c, -21, top + 2, 42, h + 1, 19, '#da8793');
   rect(c, -20, top, 40, h, 18, gradient(c, -20, 0, 20, 0, [ink[3], ink[2], ink[1], ink[1], ink[3]]), '#fff6ea', 1.6);
   if (n.prep !== 2) {
     rect(c, -12, top + 10, 4, 17, 2, '#fff4ee');
@@ -180,7 +184,7 @@ function knuckles(c, i) {
   if (i === 3 || i === 1) {
     const y = i === 3 ? 131 : 74;
     for (const dy of i === 3 ? [0, 10] : [0]) {
-      arcLine(c, -1, y + dy, 26, 9, '#a15e42', 7);
+      arcLine(c, -1, y + dy, 26, 9, '#ca895e', 7);
       arcLine(c, -1, y + dy - 1, 26, 9, '#f6c46c', 5);
       arcLine(c, -4, y + dy - 1, 14, 6, '#fff6c2', 3);
     }
@@ -199,25 +203,25 @@ export function hand(c, x, y, k, nails) {
   c.save();
   c.translate(6, 10);
   silhouette(c);
-  c.globalAlpha = 0.15;
-  c.fillStyle = '#8c2c52';
+  c.globalAlpha = 0.18;
+  c.fillStyle = theme.coral;
   c.fill();
   c.restore();
   silhouette(c);
-  c.fillStyle = gradient(c, -147, 72, 140, 100, ['#e89281','#ffc0a3','#ffd5b8','#ffb499','#e9917e']);
+  c.fillStyle = gradient(c, -147, 72, 140, 100, ['#f6b19f','#ffd1b9','#ffdfca','#ffc5b2','#f5a99e']);
   c.fill();
-  stroke(c, '#bd6863', 2);
+  stroke(c, '#db8f89', 2);
   for (let i = 0; i < 5; i++) knuckles(c, i);
   // Pleated silk cuff, scalloped lace and a gold and pearl bracelet.
-  const satin = gradient(c, -74, 0, 122, 0, ['#9e3456','#f096a7','#ffcbca','#e56a8a','#9a244b']);
-  rect(c, -75, 445, 199, 49, 21, satin, '#953353');
+  const satin = gradient(c, -74, 0, 122, 0, ['#ec879e','#ffbcc7','#ffe4e2','#ffa2b6','#e87795']);
+  rect(c, -75, 445, 199, 49, 21, satin, '#df7890');
   for (let i = 0; i < 10; i++) {
     const sx = -56 + 18 * i;
-    rect(c, sx - 4, 452, 7, 39, 4, '#ffaaad');
+    rect(c, sx - 4, 452, 7, 39, 4, '#ffd1d6');
     dot(c, sx, 446, 11, '#fff5e9');
     dot(c, sx, 445, 4, '#e6a68d');
   }
-  arcLine(c, 25, 418, 85, 32, '#bf7b49', 6);
+  arcLine(c, 25, 418, 85, 32, '#d69766', 6);
   arcLine(c, 25, 418, 85, 32, '#ffdd8d', 3);
   for (let i = -6; i <= 6; i++) {
     jewel(c, 'pearl', 25 + 14 * i, 421 - 0.45 * i * i, 0.57);
@@ -227,30 +231,34 @@ export function hand(c, x, y, k, nails) {
   c.restore();
 }
 
+export function well(c, x, y, selected) {
+  dot(c, x, y + 4, 41, theme.shadow);
+  dot(c, x, y, 42, selected ? theme.rose : theme.rim);
+  dot(c, x, y, selected ? 37 : 40, selected ? theme.blush : theme.card);
+}
+
 export function swatch(c, x, y, i, selected) {
   const [, base, light, dark] = inks[i];
-  dot(c, x, y + 4, 41, '#ce91a3');
-  dot(c, x, y, 42, selected ? plum : cream);
-  dot(c, x, y, 36, gradient(c, x - 27, y - 26, x + 25, y + 29, ['#f7c985', '#fffbea', '#ae6f43']));
+  well(c, x, y, selected);
+  dot(c, x, y, 34, gradient(c, x - 27, y - 26, x + 25, y + 29, ['#f6bd9e', '#fffbea', '#e5989e']));
   dot(c, x, y, 32, gradient(c, x - 17, y - 30, x + 15, y + 25, [light, base, base, dark]));
   arcLine(c, x - 6, y - 17, 12, -9, '#ffffffa8', 4);
-  dot(c, x - 21, y - 10, 3, cream);
+  dot(c, x - 21, y - 10, 3, theme.card);
   if (selected) {
+    dot(c, x, y, 18, theme.card);
     c.beginPath();
     c.moveTo(x - 13, y);
     c.lineTo(x - 3, y + 10);
     c.lineTo(x + 14, y - 7);
-    stroke(c, '#fff', 5);
+    stroke(c, theme.rose, 5);
   }
 }
 
 export function mat(c, x, y, w, h, phase) {
   const radius = Math.min(w / 2, h / 2);
-  c.save();
-  c.globalAlpha = 0.25;
-  rect(c, x - w / 2, y - h / 2, w, h, radius, '#fff', '#fff', 3);
-  c.restore();
-  rect(c, x - w / 2 + 10, y - h / 2 + 10, w - 20, h - 20, radius - 10, null, '#b5657650');
+  const satin = gradient(c, x, y - h / 2, x, y + h / 2, [theme.blush, '#fff2ef', '#ffdde7']);
+  rect(c, x - w / 2, y - h / 2, w, h, radius, satin, theme.rim, 2);
+  rect(c, x - w / 2 + 10, y - h / 2 + 10, w - 20, h - 20, radius - 10, null, theme.card, 3);
   for (let i = 0; i < 6; i++) {
     const a = (i - 2.5) / 3;
     const sx = x + Math.cos(a * 1.1) * (i % 2 ? 1 : -1) * w * 0.46;

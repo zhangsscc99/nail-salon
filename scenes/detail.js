@@ -1,8 +1,16 @@
 import { instrument } from '../detail/instruments.js';
 import { act, createGame, tick, tools, ornaments, accuracy, levels, matches } from '../salon.js';
 import { singleTap, inside } from '../tap.js';
-import { background, label, rect, dot, hand, nail, jewel, inks, plum, cream, berry, star, mat, swatch } from '../studio.js';
+import { background, label, rect, gradient, well, hand, nail, jewel, inks, theme, star, mat, swatch } from '../studio.js';
 import { layout } from '../detail/layout.js';
+
+const { ink, rose, card, rim, shadow, coral, blush } = theme;
+
+function panel(c, x, y, w, h, radius, active = false) {
+  const surface = active ? gradient(c, x, y, x, y + h, ['#ffced7', '#ffa6b4']) : card;
+  rect(c, x, y + 3, w, h, radius, shadow);
+  rect(c, x, y, w, h, radius, surface, active ? coral : rim, active ? 3 : 2);
+}
 
 const names = ['指甲剪', '磨甲片', '建构甲片', '甲油胶', 'UV 烤灯'];
 const decor = { gem: '水钻', bow: '蝴蝶结', pearl: '珍珠' };
@@ -114,46 +122,49 @@ export function createScene() {
       const text = (str, cx, cy, size, width, color, bold) => label(c, app.font, str, cx, cy, size, width, color, bold);
       const remain = Math.ceil(level.timeLimit - g.elapsed);
       const done = g.nails.filter(n => n.cured).length;
-      text('第 ' + (g.index + 1) + ' 关', x - w * 0.355, top + 35, 34, w * 0.26, plum, true);
-      text(Math.floor(remain / 60) + ':' + String(remain % 60).padStart(2, '0'), x, top + 35, 45, w * 0.27, remain < 15 ? '#be1445' : plum, true);
-      text('交付 ' + completed + '/' + level.targetOrders, x + w * 0.335, top + 35, 30, w * 0.32, plum, true);
+      text('第 ' + (g.index + 1) + ' 关', x - w * 0.355, top + 35, 34, w * 0.26, ink, true);
+      text(Math.floor(remain / 60) + ':' + String(remain % 60).padStart(2, '0'), x, top + 35, 45, w * 0.27, remain < 15 ? '#b2214c' : rose, true);
+      text('交付 ' + completed + '/' + level.targetOrders, x + w * 0.335, top + 35, 30, w * 0.32, ink, true);
       const ratio = (g.nails.reduce((sum, n) => sum + n.prep + (n.color !== null) + !!n.accessory + n.cured, 0)) /
         (25 + g.order.filter(n => n.accessory).length);
-      rect(c, r.x, top + 64, w, 7, 4, '#ffeef1');
-      if (ratio) rect(c, r.x, top + 64, w * ratio, 7, 4, berry);
+      rect(c, r.x, top + 64, w, 7, 4, blush);
+      if (ratio) rect(c, r.x, top + 64, w * ratio, 7, 4, coral);
       c.save();
       const zoom = 1 - 0.75 * (1 - slide) ** 3;
       c.translate((r.x + w) * (1 - zoom), (r.y + r.h / 2) * (1 - zoom));
       c.scale(zoom, zoom);
       const height = expanded ? r.h : r.h - 34;
       const compact = r.h < 180;
-      rect(c, r.x, r.y, w, height, 32, cream);
-      text('订单 ' + Math.min(completed + 1, level.targetOrders) + '    ·    ' + (expanded ? '点此收起' : '点开看细节'), x, r.y + 26, 28, w - 30, berry, true);
+      panel(c, r.x, r.y, w, height, 32);
+      text('订单 ' + Math.min(completed + 1, level.targetOrders) + '    ·    ' + (expanded ? '点此收起' : '点开看细节'), x, r.y + 26, 28, w - 30, rose, true);
       g.order.forEach((goal, i) => {
         const cx = x + (i - 2) * w / 5;
         const caption = expanded ? (compact ? 34 : 62) : 0;
         const room = height - 54 - caption;
         nail(c, goal, cx, r.y + 50 + room / 2, 0, Math.min(1.5, room / 58));
         if (matches(g.nails[i], goal)) {
-          star(c, cx + 27, r.y + height / 2 - 8, 12, '#b77824', 5);
+          star(c, cx + 27, r.y + height / 2 - 8, 12, '#e89a34', 5);
         }
         if (expanded) {
           if (!compact) text(['拇指','食指','中指','无名指','小指'][i], cx, r.y + r.h - 49, 28, w / 5 - 6);
-          text(inks[goal.color][0] + ({ gem: '钻', bow: '结', pearl: '珠' }[goal.accessory] || ''), cx, r.y + r.h - 18, 28, w / 5 - 6, berry);
+          text(inks[goal.color][0] + ({ gem: '钻', bow: '结', pearl: '珠' }[goal.accessory] || ''), cx, r.y + r.h - 18, 28, w / 5 - 6, rose);
         }
       });
       c.restore();
       if (!expanded) text('学徒在做另一只', x, r.y + r.h - 14, 28, w);
       mat(c, x, b.cy + 10, 362 * b.scale, 548 * b.scale, time);
+      c.save();
+      if (ended) c.globalAlpha = 0.24;
       hand(c, x, b.y, b.scale, g.nails);
+      c.restore();
       const button = (box, str) => {
-        rect(c, box.x, box.y, box.w, box.h, box.h / 2, berry);
-        text(str, x, box.y + box.h / 2, 36, box.w - 30, cream, true);
+        panel(c, box.x, box.y, box.w, box.h, box.h / 2, box === action);
+        text(str, x, box.y + box.h / 2, 36, box.w - 30, ink, true);
       };
       if (ended) {
         const ty = b.cy + 41;
-        text(won ? '本关完成' : '时间到', x, ty, 46, w - 32, plum, true);
-        for (let i = 0; i < 3; i++) star(c, x + (i - 1) * 75, ty + 74, 35, i < g.rating ? '#ffb323' : '#c88784', 5);
+        text(won ? '本关完成' : '时间到', x, ty, 46, w - 32, ink, true);
+        for (let i = 0; i < 3; i++) star(c, x + (i - 1) * 75, ty + 74, 35, i < g.rating ? '#ffb323' : '#ecc0c7', 5);
         text('用时 ' + Math.ceil(g.elapsed) + ' 秒   准确度 ' + Math.round(accuracy(g) * 100) + '%', x, action.y - 33, 30, w);
         button(action, won ? (g.index + 1 === levels.length ? '全通关 · 从头开始' : '下一关') : '再试一次');
         if (won) button(b.retry, '重玩本关');
@@ -164,21 +175,20 @@ export function createScene() {
         swatch(c, cx, cy, i, stage === 'paint' && g.selected === i);
       });
       b.accessories.forEach((box, i) => {
-        dot(c, box.x + 44, box.y + 48, 41, '#ce91a3');
-        dot(c, box.x + 44, box.y + 44, 42, g.selected === ornaments[i] ? plum : cream);
+        well(c, box.x + 44, box.y + 44, g.selected === ornaments[i]);
         jewel(c, ornaments[i], box.x + 44, box.y + 44, 1.8);
       });
       b.tools.forEach((box, i) => {
         const active = stage === tools[i];
-        rect(c, box.x + 3, box.y, box.w - 6, box.h, 26, active ? plum : cream);
+        panel(c, box.x + 3, box.y, box.w - 6, box.h, 26, active);
         instrument(c, i, box.x + box.w / 2, box.y + 41);
-        text(names[i], box.x + box.w / 2, box.y + 87, 28, box.w - 9, active ? cream : plum, true);
+        text(names[i], box.x + box.w / 2, box.y + 87, 28, box.w - 9, ink, true);
       });
       if (stage === 'accept') button(action, '接单');
       else if (stage === 'deliver') button(action, '交付  ' + done + '/5');
       else {
-        rect(c, action.x, action.y + 6, action.w, 77, 36, cream);
-        text(feedback || instruction(g), x, action.y + 44, 32, action.w - 20, feedback ? berry : plum, true);
+        panel(c, action.x, action.y + 6, action.w, 77, 36);
+        text(feedback || instruction(g), x, action.y + 44, 32, action.w - 20, feedback ? rose : ink, true);
       }
     },
   };
