@@ -38,9 +38,9 @@ export const nailShapes = {
   coffin: { name: '长棺材', w: 25, h: 92, bottom: 29 },
 };
 
-// 纤细美女手型指尖锚点（第三轮加细 + 拇指造型修正：基部平滑过渡、纤长比例、甲轴与指轴齐平）
-export const tips = [[-126, 250, -0.34], [-72, 38, -0.095], [0, -10, 0], [67, 30, 0.072], [118, 148, 0.122]];
-export const nailScales = [0.74, 0.96, 1.0, 0.95, 0.78];
+// 拇指锚点沿回弯的远节，中段向外展开。
+export const tips = [[-105.75, 235, 0.14], [-72, 38, -0.095], [0, -10, 0], [67, 30, 0.072], [118, 148, 0.122]];
+export const nailScales = [0.89, 0.96, 1.0, 0.95, 0.78];
 
 // 淡樱 Pale Sakura #FDEFF2 浅粉白视觉体系（docs/refs/pale-sakura-FDEFF2.jpg）
 export const theme = {
@@ -726,19 +726,24 @@ function softBlush(c, x, y, r, color = '244,174,178', alpha = 0.22) {
   c.fill();
 }
 
-// 纤细美女手型开放轮廓路径（第三轮加细 + 拇指基部平滑过渡与修长同轴造型）
+// 从腕缘到拇指关节用一条连续三次曲线，末端切线沿远节转向掌内。
+export function thumbBasePath(c) {
+  c.moveTo(-50, 496);
+  c.bezierCurveTo(-51, 420, -133, 324, -129, 275);
+  // 第二段起始切矢为上一段末端的 1/5，法向二阶导数为 1/25，保持曲率连续。
+  c.bezierCurveTo(-128.2, 265.2, -123.56, 252.38, -122, 232);
+}
+
 function silhouetteOpenPath(c) {
   c.beginPath();
-  // 左侧纤细手腕下沿起笔，经柔顺大鱼际单弧平滑过渡至纤长拇指外缘（无生硬拐角/贴片感）
-  c.moveTo(-50, 496);
-  c.bezierCurveTo(-51, 450, -64, 408, -86, 368);
-  c.bezierCurveTo(-106, 332, -124, 294, -138, 258);
-  // 纤长拇指尖端与内侧（双侧沿 θ = -0.34 rad 平行收窄，与 tips[0] = [-126, 250, -0.34] 严密同轴）
-  c.bezierCurveTo(-145, 234, -124, 220, -112, 238);
-  c.bezierCurveTo(-102, 260, -92, 292, -83, 326);
-  // 拇指柔顺虎口（平滑弧线接入窄掌骨外侧与食指外缘）
-  c.bezierCurveTo(-79, 342, -73, 344, -70, 326);
-  c.bezierCurveTo(-68, 306, -68, 282, -70, 248);
+  thumbBasePath(c);
+  c.bezierCurveTo(-120.44, 211.62, -88, 209, -88, 232);
+  // 关节内侧稍收，向虎口自然放宽，再接回食指掌骨。
+  c.bezierCurveTo(-88, 249, -93, 267, -93, 275);
+  c.bezierCurveTo(-93, 287, -85, 301, -82, 318);
+  c.bezierCurveTo(-79, 335, -72, 345, -73, 326);
+  c.bezierCurveTo(-74, 307, -78, 290, -72, 266);
+  c.bezierCurveTo(-70, 258, -69.5, 254, -70, 248);
   // 食指外侧（更长更纤细，紧贴 tips[1] = [-72, 38, -0.095]）
   c.bezierCurveTo(-75, 192, -82, 118, -89, 46);
   c.bezierCurveTo(-92, 12, -59, 8, -54, 42);
@@ -772,13 +777,40 @@ function silhouette(c) {
   c.closePath();
 }
 
+// 拇指位于手掌侧后方。沿弯曲的指腹铺柔光，在虎口内收一小片接触阴影。
+function thumbShading(c) {
+  c.save();
+  softBlush(c, -107, 254, 15, '231,139,141', 0.25);
+  softBlush(c, -112, 273, 16, '255,250,244', 0.57);
+  softBlush(c, -111, 285, 16, '236,158,151', 0.13);
+  softBlush(c, -103, 304, 15, '255,251,245', 0.44);
+  // 用手轮廓填径向渐变，避免把阴影画进虎口留白。
+  const shade = c.createRadialGradient(-79, 331, 0, -79, 331, 32);
+  shade.addColorStop(0, '#ba64573d');
+  shade.addColorStop(0.55, '#c9796916');
+  shade.addColorStop(1, '#c9796900');
+  silhouette(c);
+  c.fillStyle = shade;
+  c.fill();
+  c.beginPath();
+  c.moveTo(-76, 335);
+  c.bezierCurveTo(-72, 341, -73, 353, -69, 369);
+  c.bezierCurveTo(-76, 353, -79, 340, -76, 335);
+  c.fillStyle = gradient(c, -76, 335, -69, 369, ['#bb6e6530', '#bf7e7314', '#bf7e7300']);
+  c.fill();
+  c.lineCap = 'round';
+  arcLine(c, -111, 280, 7, -2.6, '#cb838033', 1.1);
+  c.restore();
+}
+
 function knuckles(c, i) {
+  if (i === 0) return thumbShading(c);
   const [x, y, a] = tips[i];
   c.save();
   c.translate(x, y);
   c.rotate(a);
-  const l = [106, 204, 248, 212, 136][i];
-  const width = [15.0, 16.5, 18.0, 16.0, 13.5][i];
+  const l = [204, 248, 212, 136][i - 1];
+  const width = [16.5, 18.0, 16.0, 13.5][i - 1];
   // 纤细指身圆柱柔光与浅通透侧影
   c.beginPath();
   c.moveTo(-width, 2);

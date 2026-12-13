@@ -163,14 +163,20 @@ test('双 DPR（1x/2x）视觉与版式断言、#FDEFF2 底色 ΔE、三档钻�
     assert.ok(report.metrics.fingerGapRatio > r2.fingerGapRatio, '指缝间隙应严格大于 1f93360');
     assert.ok(report.metrics.wristToPalm < r2.wristToPalm, '腕宽/掌宽应严格细于 1f93360');
 
-    // 拇指造型五项收紧断言（BRIEF-ROUND2 第 6 节：基部平滑、长度/宽度比例、甲面积/末段指节 0.35–0.50、甲轴与指轴夹角 ≤ 8°）
-    for (const [key, spec] of Object.entries(THUMB_PROPORTION_TARGETS)) {
-      const actual = report.thumbMetrics[key];
-      t.diagnostic(`${spec.label}(${key}): 实测=${actual} 目标=${spec.target} [${spec.min}, ${spec.max}]（理由：${spec.reason}）`);
-      assert.ok(
-        actual >= spec.min && actual <= spec.max,
-        `${spec.label}(${key})=${actual} 超出区间 [${spec.min}, ${spec.max}]；理由：${spec.reason}`,
-      );
+    const initial = await evaluate(`(${measureHandPixels})(${viewScale * 1.1}, 'oval', true)`);
+    for (const [label, sample] of [['首单本甲', initial], ['长杏仁甲', report]]) {
+      const profile = sample.thumbProfile;
+      t.diagnostic(label + ' 拇指 ' + JSON.stringify(profile));
+      for (const [key, spec] of Object.entries(THUMB_PROPORTION_TARGETS)) {
+        const actual = sample.thumbMetrics[key];
+        t.diagnostic(`${label} ${spec.label}(${key}): 实测=${actual} 目标=${spec.target} [${spec.min}, ${spec.max}]`);
+        assert.ok(
+          actual >= spec.min && actual <= spec.max,
+          `${label} ${spec.label}=${actual} 超出区间 [${spec.min}, ${spec.max}]，${spec.reason}`,
+        );
+      }
+      assert.ok(profile.distalDeg > 0 && profile.proximalDeg < 0 &&
+        profile.distalDeg - profile.proximalDeg >= 20, label + ' 拇指近节应外展、远节向掌内回弯');
     }
   });
 

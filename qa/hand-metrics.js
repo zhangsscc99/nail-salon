@@ -52,7 +52,7 @@ export const HAND_PROPORTION_TARGETS = {
 
 export const THUMB_PROPORTION_TARGETS = {
   thumbBaseCurvatureMaxDeg: {
-    label: '拇指基部轮廓曲率突变',
+    label: '拇指基部相邻弦转角峰值',
     target: 8.0,
     min: 0,
     max: 16.0,
@@ -60,17 +60,17 @@ export const THUMB_PROPORTION_TARGETS = {
   },
   thumbToIndexLen: {
     label: '拇指/食指长度比',
-    target: 0.560,
-    min: 0.460,
-    max: 0.660,
-    reason: '拇指露指长与食指露指长之比落入 [0.46, 0.66]，消除过短粗钝感并与四长指协调',
+    target: 0.570,
+    min: 0.540,
+    max: 0.610,
+    reason: '拇指露指长与食指露指长之比落入 [0.54, 0.61]，消除过短粗钝感并与四长指协调',
   },
   thumbToIndexWidth: {
     label: '拇指/食指宽度比',
-    target: 0.940,
-    min: 0.800,
-    max: 1.120,
-    reason: '拇指指身中段宽与食指宽度比落入 [0.80, 1.12]，保持整体纤细修长风格一致',
+    target: 1.000,
+    min: 0.900,
+    max: 1.080,
+    reason: '拇指指身中段宽与食指宽度比落入 [0.90, 1.08]，保持整体纤细修长风格一致',
   },
   thumbNailAreaRatio: {
     label: '拇指甲/末段指节面积比',
@@ -84,13 +84,13 @@ export const THUMB_PROPORTION_TARGETS = {
     target: 2.0,
     min: 0,
     max: 8.0,
-    reason: '拇指甲中心轴与拇指指身像素中心轴夹角 ≤ 8°，保证自然顺直不歪斜',
+    reason: '拇指甲中心轴与拇指远节像素中心轴夹角 ≤ 8°，保证自然顺直不歪斜',
   },
 };
 
 // 在浏览器上下文中真实渲染 hand() 与 nail()（与竖屏 390×844 DPR2 实机像素缩放一致），
 // 通过扫描实际不透明像素轮廓量取五项手型比例指标与五项拇指造型指标。
-export async function measureHandPixels(scale = 1.0, shapeName = 'almond') {
+export async function measureHandPixels(scale = 1.0, shapeName = 'almond', raw = false) {
   const { hand, nail, tips, nailScales } = await import('./studio.js');
   const W = Math.round(560 * scale);
   const H = Math.round(760 * scale);
@@ -102,9 +102,10 @@ export async function measureHandPixels(scale = 1.0, shapeName = 'almond') {
   canvas.height = H;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
 
-  const sampleNails = Array.from({ length: 5 }, () => ({
-    prep: 3, color: 6, style: 'solid', shape: shapeName, cured: false, wet: false, accessory: null,
-  }));
+  const { makeRawProfile } = await import('./salon.js');
+  const sampleNails = Array.from({ length: 5 }, (_, i) => raw
+    ? { prep: 0, shape: shapeName, ...makeRawProfile(0, 0, i) }
+    : { prep: 3, color: 6, style: 'solid', shape: shapeName, cured: false, wet: false, accessory: null });
   hand(ctx, ox, oy, scale, sampleNails, shapeName);
   const data = ctx.getImageData(0, 0, W, H).data;
 
@@ -225,7 +226,7 @@ export async function measureHandPixels(scale = 1.0, shapeName = 'almond') {
     nc.height = ns;
     const nctx = nc.getContext('2d', { willReadFrequently: true });
     const fScale = nailScales ? nailScales[fingerIdx] : (fingerIdx === 4 ? 0.86 : 1.0);
-    nail(nctx, { prep: 3, color: 6, style: 'solid', shape: shapeName }, ns / 2, ns * 0.6, 0, scale * fScale, shapeName);
+    nail(nctx, sampleNails[fingerIdx], ns / 2, ns * 0.6, 0, scale * fScale, shapeName);
     const nd = nctx.getImageData(0, 0, ns, ns).data;
     let ny0 = ns, ny1 = -1;
     for (let y = 0; y < ns; y++) {
@@ -359,7 +360,7 @@ export async function measureHandPixels(scale = 1.0, shapeName = 'almond') {
   }
 
   // 5.2 定位拇指虎口（拇指最左侧 span 与主掌体分离的最后一行）及拇指皮肤尖端
-  const thumbStartY = Math.round(oy + 220 * scale);
+  const thumbStartY = Math.round(oy + 190 * scale);
   const thumbEndY = Math.round(oy + 380 * scale);
   let thumbSkinTipY = H;
   let thumbWebY = thumbStartY;
@@ -380,19 +381,19 @@ export async function measureHandPixels(scale = 1.0, shapeName = 'almond') {
   const fitStart = Math.floor(thumbSpans.length * 0.18);
   const fitEnd = Math.max(fitStart + 2, Math.floor(thumbSpans.length * 0.85));
   const axisSamples = thumbSpans.slice(fitStart, fitEnd).map(s => ({ x: (s.l + s.r) / 2, y: s.y, w: s.r - s.l + 1 }));
-  const meanX = axisSamples.reduce((s, p) => s + p.x, 0) / Math.max(1, axisSamples.length);
-  const meanY = axisSamples.reduce((s, p) => s + p.y, 0) / Math.max(1, axisSamples.length);
-  let sxy = 0, syy = 0;
-  for (const p of axisSamples) {
-    sxy += (p.x - meanX) * (p.y - meanY);
-    syy += (p.y - meanY) * (p.y - meanY);
+  // 关节回弯时，甲轴应对齐远节。分别拟合远节与近节的像素中线。
+  function axis(rows, from, to) {
+    const points = rows.slice(Math.floor(rows.length * from), Math.floor(rows.length * to));
+    if (points.length < 3) throw new Error('拇指轴线样本不足');
+    const meanY = points.reduce((sum, p) => sum + p.y, 0) / points.length;
+    const xy = points.reduce((sum, p) => sum + (p.y - meanY) * p.x, 0);
+    const yy = points.reduce((sum, p) => sum + (p.y - meanY) ** 2, 0);
+    return Math.atan(-xy / yy);
   }
-  const slopeDxDy = syy ? sxy / syy : 0; // dx/dy（向上为 -y，向左上倾斜时 dx/dy > 0）
-  // 向上指尖方向向量为 (-slopeDxDy, -1)，相对竖直向上 (0, -1) 的有向角 θ = atan2(-slopeDxDy, 1)
-  const thumbShaftAngle = Math.atan2(-slopeDxDy, 1);
-  const thumbNailAngle = tips[0][2];
-  const thumbAxisAngleDiffDeg = Math.abs((thumbNailAngle - thumbShaftAngle) * 180 / Math.PI);
-
+  const degrees = a => a * 180 / Math.PI;
+  const distal = axis(axisSamples, 0, 0.4);
+  const proximal = axis(axisSamples, 0.64, 1);
+  const thumbShaftAngle = axis(axisSamples, 0, 1);
   // 拇指中段垂直宽与露指全长（含甲尖至虎口）
   const thumbMidW = (axisSamples.reduce((s, p) => s + p.w, 0) / Math.max(1, axisSamples.length)) * Math.cos(thumbShaftAngle);
   let thumbTipWithNailY = H;
@@ -410,12 +411,24 @@ export async function measureHandPixels(scale = 1.0, shapeName = 'almond') {
   tnCanvas.width = W;
   tnCanvas.height = H;
   const tnCtx = tnCanvas.getContext('2d', { willReadFrequently: true });
-  nail(tnCtx, { prep: 3, color: 6, style: 'solid', shape: shapeName }, ox + tips[0][0] * scale, oy + tips[0][1] * scale, tips[0][2], scale * nailScales[0], shapeName);
+  nail(tnCtx, sampleNails[0], ox + tips[0][0] * scale, oy + tips[0][1] * scale, tips[0][2], scale * nailScales[0], shapeName);
   const tnData = tnCtx.getImageData(0, 0, W, H).data;
   let thumbNailArea = 0;
-  for (let i = 3; i < tnData.length; i += 4) if (tnData[i] > 160) thumbNailArea++;
+  const nailRows = [];
+  for (let y = 0; y < H; y++) {
+    let left = W, right = -1;
+    for (let x = 0; x < W; x++) {
+      if (tnData[4 * (y * W + x) + 3] <= 160) continue;
+      left = Math.min(left, x);
+      right = x;
+      thumbNailArea++;
+    }
+    if (right >= left) nailRows.push({ y, x: (left + right) / 2 });
+  }
+  const nailAxis = axis(nailRows, 0.3, 0.75);
+  const thumbAxisAngleDiffDeg = Math.abs(degrees(nailAxis - distal));
 
-  // 拇指末段指节（从拇指含甲最顶端起向下至皮肤露指 65% 高度处的拇指实体像素面积）
+  // 拇指末段指节（从拇指含甲最顶端起向下至皮肤露指 72% 高度处的拇指实体像素面积）
   const distalBottomY = Math.round(thumbSkinTipY + (thumbWebY - thumbSkinTipY) * 0.72);
   let thumbDistalArea = 0;
   for (let y = thumbTipWithNailY; y <= distalBottomY; y++) {
@@ -444,6 +457,11 @@ export async function measureHandPixels(scale = 1.0, shapeName = 'almond') {
       fingerGapRatio: r3(fingerGapRatio),
       wristToPalm: r3(wristToPalm),
       nailToPhalanx: r3(nailToPhalanx),
+    },
+    thumbProfile: {
+      distalDeg: r3(degrees(distal)), proximalDeg: r3(degrees(proximal)), nailDeg: r3(degrees(nailAxis)),
+      webY: thumbWebY - oy, indexWebY: web12 - oy, tipY: thumbTipWithNailY - oy,
+      width: r3(thumbMidW), length: r3(thumbTotalLen), thumbNailArea, thumbDistalArea,
     },
     thumbMetrics: {
       thumbBaseCurvatureMaxDeg: r3(thumbBaseCurvatureMaxDeg),
